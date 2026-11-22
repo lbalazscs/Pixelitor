@@ -19,21 +19,17 @@ package pixelitor;
 
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import pixelitor.history.History;
-import pixelitor.layers.ImageLayer;
 import pixelitor.layers.Layer;
-import pixelitor.layers.LayerMoveDirection;
+import pixelitor.layers.TestLayers;
 
 import java.awt.Rectangle;
 import java.awt.geom.Rectangle2D;
 
-import static pixelitor.TestHelper.assertHistoryEditsAre;
-import static pixelitor.TestHelper.createEmptyImageLayer;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static pixelitor.HistoryHelper.assertHistoryEditsAre;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
-import static pixelitor.layers.LayerAdder.Position;
 
 @DisplayName("Composition tests")
 @TestMethodOrder(MethodOrderer.Random.class)
@@ -42,16 +38,16 @@ class CompositionTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode(true);
+        UnitTestEnv.init(true);
     }
 
     @BeforeEach
     void beforeEachTest() {
-        comp = TestHelper.createComp("CompositionTest", 2, true);
+        comp = TestComps.createComp("CompositionTest", 2, true);
         assertThat(comp)
             .isNotDirty()
             .hasName("CompositionTest")
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .layerNamesAre("layer 1", "layer 2")
             .activeLayerNameIs("layer 2")
             .doesNotHaveSelection()
@@ -64,17 +60,17 @@ class CompositionTest {
 
     @AfterEach
     void afterEachTest() {
-        TestHelper.verifyAndClearHistory();
+        HistoryHelper.verifyAndClearHistory();
     }
 
     @Test
     void addNewEmptyImageLayer() {
         assertThat(comp)
             .isNotDirty()
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .layerNamesAre("layer 1", "layer 2")
             .secondLayerIsActive();
-        TestHelper.setMaxUntestedEdits(2);
+        HistoryHelper.setMaxUntestedEdits(2);
 
         // add new layer below the active layer
         comp.addNewEmptyImageLayer("newLayer 1", true);
@@ -82,7 +78,7 @@ class CompositionTest {
         comp.getActiveLayer().createUI();
         assertThat(comp)
             .isDirty()
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "newLayer 1", "layer 2")
             .secondLayerIsActive();
 
@@ -91,7 +87,7 @@ class CompositionTest {
 
         comp.getActiveLayer().createUI();
         assertThat(comp)
-            .numLayersIs(4)
+            .hasNumLayers(4)
             .layerNamesAre("layer 1", "newLayer 1", "newLayer 2", "layer 2")
             .thirdLayerIsActive()
             .allLayerUIsAreOK();
@@ -101,26 +97,26 @@ class CompositionTest {
         // undo everything
         History.undo("New Empty Layer");
         assertThat(comp)
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "newLayer 1", "layer 2")
             .secondLayerIsActive();
 
         History.undo("New Empty Layer");
         assertThat(comp)
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .layerNamesAre("layer 1", "layer 2")
             .secondLayerIsActive();
 
         // redo everything
         History.redo("New Empty Layer");
         assertThat(comp)
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "newLayer 1", "layer 2")
             .secondLayerIsActive();
 
         History.redo("New Empty Layer");
         assertThat(comp)
-            .numLayersIs(4)
+            .hasNumLayers(4)
             .layerNamesAre("layer 1", "newLayer 1", "newLayer 2", "layer 2")
             .thirdLayerIsActive();
     }
@@ -148,105 +144,10 @@ class CompositionTest {
     }
 
     @Test
-    void addLayerWithoutUI() {
-        assertThat(comp)
-            .isNotDirty()
-            .numLayersIs(2);
-
-        comp.addLayerWithoutUI(createEmptyImageLayer(comp, "layer 3"));
-
-        assertThat(comp)
-            .isNotDirty()  // still not dirty!
-            .numLayersIs(3)
-            .layerNamesAre("layer 1", "layer 2", "layer 3")
-            .thirdLayerIsActive();
-    }
-
-    @ParameterizedTest
-    @EnumSource(Position.class)
-    void addLayerRelative(Position position) {
-        String historyName = "add relative " + position;
-
-        comp.adder()
-            .withHistory(historyName)
-            .atPosition(position)
-            .add(createEmptyImageLayer(comp, "new layer"));
-
-        // initial state: ["layer 1", "layer 2"], active is "layer 2"
-        String[] expectedLayerNames = switch (position) {
-            case BELOW_ACTIVE -> new String[]{"layer 1", "new layer", "layer 2"};
-            case ABOVE_ACTIVE -> new String[]{"layer 1", "layer 2", "new layer"};
-        };
-
-        assertThat(comp)
-            .isDirty()
-            .numLayersIs(3)
-            .layerNamesAre(expectedLayerNames)
-            .activeLayerNameIs("new layer");
-
-        History.undo(historyName);
-        assertThat(comp)
-            .numLayersIs(2)
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive()
-            .activeLayerNameIs("layer 2");
-
-        History.redo(historyName);
-        assertThat(comp)
-            .numLayersIs(3)
-            .layerNamesAre(expectedLayerNames)
-            .activeLayerNameIs("new layer");
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-        "bottom, 0",
-        "middle, 1",
-        "top, 2"
-    })
-    void addLayerAtIndex(String positionName, int index) {
-        String historyName = "add at index " + positionName;
-
-        comp.adder()
-            .withHistory(historyName)
-            .atIndex(index)
-            .add(createEmptyImageLayer(comp, "new layer"));
-
-        // initial state: ["layer 1", "layer 2"]
-        String[] expectedLayerNames = switch (positionName) {
-            case "bottom" -> new String[]{"new layer", "layer 1", "layer 2"};
-            case "middle" -> new String[]{"layer 1", "new layer", "layer 2"};
-            case "top" -> new String[]{"layer 1", "layer 2", "new layer"};
-            default -> throw new IllegalArgumentException("Unexpected position: " + positionName);
-        };
-
-        assertThat(comp)
-            .isDirty()
-            .numLayersIs(3)
-            .layerNamesAre(expectedLayerNames)
-            .activeLayerIsAtIndex(index)
-            .activeLayerNameIs("new layer");
-
-        History.undo(historyName);
-        assertThat(comp)
-            .numLayersIs(2)
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive()
-            .activeLayerNameIs("layer 2");
-
-        History.redo(historyName);
-        assertThat(comp)
-            .numLayersIs(3)
-            .layerNamesAre(expectedLayerNames)
-            .activeLayerIsAtIndex(index)
-            .activeLayerNameIs("new layer");
-    }
-
-    @Test
     void duplicateActiveLayer() {
         assertThat(comp)
             .isNotDirty()
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .layerNamesAre("layer 1", "layer 2")
             .secondLayerIsActive();
 
@@ -254,20 +155,20 @@ class CompositionTest {
 
         assertThat(comp)
             .isDirty()
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "layer 2", "layer 2 copy")
             .thirdLayerIsActive();
         History.assertNumEditsIs(1);
 
         History.undo("Duplicate Layer");
         assertThat(comp)
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .layerNamesAre("layer 1", "layer 2")
             .secondLayerIsActive();
 
         History.redo("Duplicate Layer");
         assertThat(comp)
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "layer 2", "layer 2 copy")
             .thirdLayerIsActive();
     }
@@ -278,7 +179,7 @@ class CompositionTest {
 
         assertThat(comp)
             .isDirty()
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .layerNamesAre("flattened");
 
         // there is no undo for flatten image
@@ -309,137 +210,6 @@ class CompositionTest {
             .layerNamesAre("layer 1");
     }
 
-    @ParameterizedTest
-    @EnumSource(LayerMoveDirection.class)
-    @DisplayName("move active layer relative")
-    void moveActiveLayerRelative(LayerMoveDirection direction) {
-        // add a 3rd layer to allow movement in both directions from the middle
-        addThirdLayer();
-        // state: layer 1, layer 2, layer 3. Active: layer 3.
-
-        // activate the middle layer
-        comp.setActiveLayer(comp.getLayer(1));
-
-        String historyName = direction.getName();
-        comp.getActiveHolder().reorderActiveLayer(direction);
-
-        String[] expectedLayerNames = switch (direction) {
-            case UP -> new String[]{"layer 1", "layer 3", "layer 2"};
-            case DOWN -> new String[]{"layer 2", "layer 1", "layer 3"};
-        };
-
-        assertThat(comp)
-            .isDirty()
-            .layerNamesAre(expectedLayerNames)
-            .activeLayerNameIs("layer 2");
-
-        History.undo(historyName);
-        assertThat(comp).layerNamesAre("layer 1", "layer 2", "layer 3");
-
-        History.redo(historyName);
-        assertThat(comp).layerNamesAre(expectedLayerNames);
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {"TOP", "BOTTOM"})
-    @DisplayName("move active layer to extreme")
-    void moveActiveLayerToExtreme(String dest) {
-        addThirdLayer();
-        // state: layer 1, layer 2, layer 3. Active: layer 3.
-        comp.setActiveLayer(comp.getLayer(1)); // activate middle
-
-        String historyName;
-        String[] expectedLayers;
-
-        if ("TOP".equals(dest)) {
-            comp.getActiveHolder().moveActiveLayerToTop();
-            historyName = "Layer to Top";
-            expectedLayers = new String[]{"layer 1", "layer 3", "layer 2"};
-        } else {
-            comp.getActiveHolder().moveActiveLayerToBottom();
-            historyName = "Layer to Bottom";
-            expectedLayers = new String[]{"layer 2", "layer 1", "layer 3"};
-        }
-
-        assertThat(comp)
-            .isDirty()
-            .layerNamesAre(expectedLayers)
-            .activeLayerNameIs("layer 2");
-
-        History.undo(historyName);
-        assertThat(comp).layerNamesAre("layer 1", "layer 2", "layer 3");
-
-        History.redo(historyName);
-        assertThat(comp).layerNamesAre(expectedLayers);
-    }
-
-    @ParameterizedTest
-    @CsvSource({
-        "0, 2, 'layer 2, layer 3, layer 1'", // move bottom (L1) to top
-        "2, 0, 'layer 3, layer 1, layer 2'", // move top (L3) to bottom
-        "1, 0, 'layer 2, layer 1, layer 3'", // move middle (L2) to bottom
-        "1, 2, 'layer 1, layer 3, layer 2'"  // move middle (L2) to top
-    })
-    @DisplayName("reorder layer by index")
-    void reorderLayerByIndex(int fromIndex, int toIndex, String expectedNamesStr) {
-        addThirdLayer();
-        // state: layer 1, layer 2, layer 3
-
-        comp.reorderLayer(fromIndex, toIndex, true, null);
-
-        String[] expectedNames = expectedNamesStr.split(", ");
-        assertThat(comp)
-            .isDirty()
-            .layerNamesAre(expectedNames);
-
-        History.undo("Layer Order Change");
-        assertThat(comp).layerNamesAre("layer 1", "layer 2", "layer 3");
-
-        History.redo("Layer Order Change");
-        assertThat(comp).layerNamesAre(expectedNames);
-    }
-
-    @Test
-    @DisplayName("lower/raise layer selection")
-    void moveLayerSelection() {
-        // initial state
-        assertThat(comp)
-            .isNotDirty()
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive();
-
-        comp.getActiveHolder().activateLayerBelow(); // make the first layer active
-        assertThat(comp)
-            .isDirty()
-            .layerNamesAre("layer 1", "layer 2")
-            .firstLayerIsActive();
-
-        History.undo("Lower Layer Selection");
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive();
-
-        History.redo("Lower Layer Selection");
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .firstLayerIsActive();
-
-        comp.getActiveHolder().activateLayerAbove(); // make the second layer active
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive();
-
-        History.undo("Raise Layer Selection");
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .firstLayerIsActive();
-
-        History.redo("Raise Layer Selection");
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive();
-    }
-
     @Test
     void reorderTopLevelLayer() {
         assertThat(comp).layerNamesAre("layer 1", "layer 2");
@@ -460,11 +230,11 @@ class CompositionTest {
 
     @Test
     void generateNewLayerName() {
-        assertThat(comp.generateNewLayerName()).isEqualTo("layer 1");
-        assertThat(comp.generateNewLayerName()).isEqualTo("layer 2");
         assertThat(comp.generateNewLayerName()).isEqualTo("layer 3");
+        assertThat(comp.generateNewLayerName()).isEqualTo("layer 4");
+        assertThat(comp.generateNewLayerName()).isEqualTo("layer 5");
         assertThat(comp)
-            .numLayersIs(2) // didn't change
+            .hasNumLayers(2) // didn't change
             .invariantsAreOK();
     }
 
@@ -494,50 +264,22 @@ class CompositionTest {
     }
 
     @Test
-    void deleteLayer() {
-        assertThat(comp)
-            .isNotDirty()
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive();
+    void activeDrawableTargets() {
+        assertThat(comp.canDrawOnActiveTarget()).isTrue();
+        assertThat(comp.getActiveDrawable()).isSameAs(comp.getActiveLayer());
 
-        Layer layer2 = comp.getLayer(1);
-        comp.deleteLayer(layer2, true);
+        // mask editing targets the mask
+        Layer active = comp.getActiveLayer();
+        active.setEditingMask(true);
+        assertThat(comp.getActiveDrawable()).isSameAs(active.getMask());
 
-        assertThat(comp)
-            .isDirty()
-            .layerNamesAre("layer 1");
-        History.assertNumEditsIs(1);
-
-        History.undo("Delete layer 2");
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive();
-
-        History.redo("Delete layer 2");
-        assertThat(comp)
-            .layerNamesAre("layer 1");
-
-        History.undo("Delete layer 2");
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .secondLayerIsActive();
-
-        // now delete layer 1
-        Layer layer1 = comp.getLayer(0);
-        comp.setActiveLayer(layer1, false, null);
-        comp.deleteLayer(layer1, true);
-
-        assertThat(comp)
-            .layerNamesAre("layer 2");
-
-        History.undo("Delete layer 1");
-        assertThat(comp)
-            .layerNamesAre("layer 1", "layer 2")
-            .firstLayerIsActive(); // the first because we have activated it
-
-        History.redo("Delete layer 1");
-        assertThat(comp)
-            .layerNamesAre("layer 2");
+        // non-drawable layer
+        Layer textLayer = TestLayers.createTextLayer(comp, "text");
+        comp.add(textLayer);
+        assertThat(comp.canDrawOnActiveTarget()).isFalse();
+        assertThat(comp.getActiveDrawable()).isNull();
+        assertThatThrownBy(comp::getActiveDrawableOrThrow)
+            .isInstanceOf(IllegalStateException.class);
     }
 
     @Test
@@ -631,16 +373,16 @@ class CompositionTest {
         // delete one layer in order to simplify
         comp.deleteLayer(comp.getActiveLayer(), false);
 
-        TestHelper.setMaxUntestedEdits(duplicateLayer ? 10 : 5);
+        HistoryHelper.setMaxUntestedEdits(duplicateLayer ? 10 : 5);
 
         assertThat(comp)
             .activeLayerTranslationIs(0, 0)
-            .activeLayerAndMaskImageSizeIs(20, 10)
+            .activeImageLayerAndMaskSizeIs(20, 10)
             .allLayerUIsAreOK();
         History.assertNumEditsIs(0);
 
         // 1. direction south-east
-        TestHelper.move(comp, 2, 2, duplicateLayer);
+        TestUtils.move(comp, 2, 2, duplicateLayer);
 
         String[] expectedLayers = {"layer 1"};
         if (duplicateLayer) {
@@ -652,41 +394,41 @@ class CompositionTest {
             // no translation because the image was
             // moved south-east, and enlarged
             .activeLayerTranslationIs(0, 0)
-            .activeLayerAndMaskImageSizeIs(22, 12);
+            .activeImageLayerAndMaskSizeIs(22, 12);
         History.assertNumEditsIs(duplicateLayer ? 2 : 1);
         History.assertLastEditNameIs("Move Layer");
 
         // 2. direction north-west
-        TestHelper.move(comp, -2, -2, duplicateLayer);
+        TestUtils.move(comp, -2, -2, duplicateLayer);
 
         assertThat(comp)
             // this time we have a non-zero translation
             .activeLayerTranslationIs(-2, -2)
             // no need to enlarge the image again
-            .activeLayerAndMaskImageSizeIs(22, 12);
+            .activeImageLayerAndMaskSizeIs(22, 12);
         History.assertNumEditsIs(duplicateLayer ? 4 : 2);
 
         // 3. direction north-west again
-        TestHelper.move(comp, -2, -2, duplicateLayer);
+        TestUtils.move(comp, -2, -2, duplicateLayer);
 
         assertThat(comp)
             // the translation increases
             .activeLayerTranslationIs(-4, -4)
             // the image needs to be enlarged now
-            .activeLayerAndMaskImageSizeIs(24, 14);
+            .activeImageLayerAndMaskSizeIs(24, 14);
         History.assertNumEditsIs(duplicateLayer ? 6 : 3);
 
         // 4. direction north-east
-        TestHelper.move(comp, 2, -2, duplicateLayer);
+        TestUtils.move(comp, 2, -2, duplicateLayer);
         assertThat(comp)
             // the translation increases
             .activeLayerTranslationIs(-2, -6)
             // the image needs to be enlarged vertically
-            .activeLayerAndMaskImageSizeIs(24, 16);
+            .activeImageLayerAndMaskSizeIs(24, 16);
         History.assertNumEditsIs(duplicateLayer ? 8 : 4);
 
         // 5. opposite movement: direction south-west
-        TestHelper.move(comp, -2, 2, duplicateLayer);
+        TestUtils.move(comp, -2, 2, duplicateLayer);
 
         if (duplicateLayer) {
             expectedLayers = new String[]{"layer 1", "layer 1 copy",
@@ -697,7 +439,7 @@ class CompositionTest {
             // translation back to -4, -4
             .activeLayerTranslationIs(-4, -4)
             // no need to enlarge the image
-            .activeLayerAndMaskImageSizeIs(24, 16);
+            .activeImageLayerAndMaskSizeIs(24, 16);
 
 
         int numEdits;
@@ -723,7 +465,7 @@ class CompositionTest {
         }
         assertThat(comp)
             .activeLayerTranslationIs(0, 0)
-            .activeLayerAndMaskImageSizeIs(20, 10);
+            .activeImageLayerAndMaskSizeIs(20, 10);
 
         // redo everything
         for (int i = 0; i < numEdits; i++) {
@@ -732,23 +474,23 @@ class CompositionTest {
         }
         assertThat(comp)
             .activeLayerTranslationIs(-4, -4)
-            .activeLayerAndMaskImageSizeIs(24, 16);
+            .activeImageLayerAndMaskSizeIs(24, 16);
 
         // now test "Layer to Canvas Size"
         comp.cropActiveLayerToCanvasSize();
         assertThat(comp)
             .activeLayerTranslationIs(0, 0)
-            .activeLayerAndMaskImageSizeIs(20, 10);
+            .activeImageLayerAndMaskSizeIs(20, 10);
 
         History.undo("Layer to Canvas Size");
         assertThat(comp)
             .activeLayerTranslationIs(-4, -4)
-            .activeLayerAndMaskImageSizeIs(24, 16);
+            .activeImageLayerAndMaskSizeIs(24, 16);
 
         History.redo("Layer to Canvas Size");
         assertThat(comp)
             .activeLayerTranslationIs(0, 0)
-            .activeLayerAndMaskImageSizeIs(20, 10);
+            .activeImageLayerAndMaskSizeIs(20, 10);
     }
 
     @Test
@@ -756,7 +498,7 @@ class CompositionTest {
         assertThat(comp).doesNotHaveSelection();
 
         var selectionShape = new Rectangle(4, 4, 8, 4);
-        TestHelper.setSelection(comp, selectionShape);
+        comp.createSelectionFrom(selectionShape);
 
         assertThat(comp)
             .hasSelection()
@@ -794,7 +536,7 @@ class CompositionTest {
 
         assertThat(copy)
             .isNotSameAs(comp)
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .layerNamesAre("layer 1", "layer 2")
             .activeLayerNameIs("layer 2");
 
@@ -811,62 +553,5 @@ class CompositionTest {
         assertThat(comp)
             .isNotOpen()
             .doesNotHaveSelection();
-    }
-
-    @Test
-    void mergeDown() {
-        Layer bottomLayer = comp.getLayer(0);
-        Layer topLayer = comp.getLayer(1);
-
-        // in the standard setup, only the top layer can be merged down
-        assertThat(comp.canMergeDown(topLayer)).isTrue();
-        assertThat(comp.canMergeDown(bottomLayer)).isFalse();
-
-        // a hidden layer can't be merged down
-        topLayer.setVisible(false);
-        assertThat(comp.canMergeDown(topLayer)).isFalse();
-        topLayer.setVisible(true);
-
-        // the bottom layer must also be visible
-        bottomLayer.setVisible(false);
-        assertThat(comp.canMergeDown(topLayer)).isFalse();
-        bottomLayer.setVisible(true);
-
-        // insert a non-image layer between the two image layers
-        Layer textLayer = TestHelper.createTextLayer(comp, "Text Layer");
-        comp.adder()
-            .atIndex(1)
-            .add(textLayer);
-        assertThat(comp)
-            .numLayersIs(3)
-            .layerNamesAre("layer 1", "Text Layer", "layer 2");
-
-        // can't merge down onto the text layer
-        assertThat(comp.canMergeDown(topLayer)).isFalse();
-        // the text layer can be merged down onto the bottom image layer
-        assertThat(comp.canMergeDown(textLayer)).isTrue();
-
-        // actually merge down
-        comp.mergeDown(textLayer);
-        assertThat(comp)
-            .isDirty()
-            .numLayersIs(2)
-            .layerNamesAre("layer 1", "layer 2");
-        History.assertNumEditsIs(1);
-
-        History.undo("Merge Down");
-        assertThat(comp)
-            .numLayersIs(3)
-            .layerNamesAre("layer 1", "Text Layer", "layer 2");
-
-        History.redo("Merge Down");
-        assertThat(comp)
-            .numLayersIs(2)
-            .layerNamesAre("layer 1", "layer 2");
-    }
-
-    private void addThirdLayer() {
-        var layer3 = ImageLayer.createEmpty(comp, "layer 3");
-        comp.addLayerWithoutUI(layer3); // adds it without history
     }
 }

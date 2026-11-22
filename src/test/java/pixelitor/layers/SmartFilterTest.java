@@ -19,7 +19,8 @@ package pixelitor.layers;
 
 import org.junit.jupiter.api.*;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.Filter;
 import pixelitor.history.History;
 import pixelitor.utils.MockFilter;
@@ -41,13 +42,13 @@ class SmartFilterTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        Composition parent = TestHelper.createComp("SmartFilterTest parent", 1, false);
-        Composition content = TestHelper.createComp("SmartFilterTest content", 1, false);
+        Composition parent = TestComps.createComp("SmartFilterTest parent", 1, false);
+        Composition content = TestComps.createComp("SmartFilterTest content", 1, false);
 
         smartObject = new SmartObject(parent, content);
         parent.addLayerWithoutUI(smartObject);
@@ -109,7 +110,7 @@ class SmartFilterTest {
 
         History.assertNumEditsIs(1);
         smartObject.getVisibleImage();
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
 
         undo("Add Smart Filter 4");
         assertThat(smartObject)
@@ -117,7 +118,7 @@ class SmartFilterTest {
             .smartFilterVisibilitiesAre(true, true, true)
             .activeLayerNameIs("Filter 3")
             .invariantsAreOK();
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
 
         redo("Add Smart Filter 4");
         assertThat(smartObject)
@@ -125,7 +126,7 @@ class SmartFilterTest {
             .smartFilterVisibilitiesAre(true, true, true, true)
             .activeLayerNameIs("Filter 4")
             .invariantsAreOK();
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
     }
 
     @Test
@@ -159,7 +160,7 @@ class SmartFilterTest {
 
         // hiding the first filter invalidates the chain; the middle and last filters are re-run
         checkNumFilterRuns(0, 1, 1);
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(false, true, true)
@@ -170,7 +171,7 @@ class SmartFilterTest {
         undo("Hide Smart Filter");
         // unhiding the first filter also invalidates the chain
         checkNumFilterRuns(0, 2, 2);
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(true, true, true)
@@ -180,7 +181,7 @@ class SmartFilterTest {
         redo("Hide Smart Filter");
         // hiding it again re-runs the downstream filters
         checkNumFilterRuns(0, 3, 3);
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(false, true, true)
@@ -195,7 +196,7 @@ class SmartFilterTest {
 
         // hiding the middle filter means only the last filter needs to be re-run
         checkNumFilterRuns(0, 0, 1);
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(true, false, true)
@@ -206,7 +207,7 @@ class SmartFilterTest {
         undo("Hide Smart Filter");
         // unhiding the middle filter re-runs the last filter
         checkNumFilterRuns(0, 0, 2);
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(true, true, true)
@@ -216,7 +217,7 @@ class SmartFilterTest {
         redo("Hide Smart Filter");
         // hiding it again re-runs the last filter
         checkNumFilterRuns(0, 0, 3);
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(true, false, true)
@@ -231,7 +232,7 @@ class SmartFilterTest {
 
         // hiding the last filter doesn't invalidate any previous caches, so no re-runs
         checkNumFilterRuns(0, 0, 0);
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(true, true, false)
@@ -242,7 +243,7 @@ class SmartFilterTest {
         undo("Hide Smart Filter");
         // unhiding the last filter doesn't require re-runs because its output isn't used
         checkNumFilterRuns(0, 0, 0);
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(true, true, true)
@@ -252,7 +253,7 @@ class SmartFilterTest {
         redo("Hide Smart Filter");
         // hiding it again doesn't require re-runs
         checkNumFilterRuns(0, 0, 0);
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .smartFilterVisibilitiesAre(true, true, false)
@@ -303,7 +304,7 @@ class SmartFilterTest {
 
         // deleting the first filter invalidates the chain; the middle and last filters are re-run
         checkNumFilterRuns(0, 1, 1);
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 2", "Filter 3")
             .activeLayerNameIs("Filter 2")
@@ -313,7 +314,7 @@ class SmartFilterTest {
         undo("Delete Filter 1");
         // undoing the deletion re-runs the chain
         checkNumFilterRuns(0, 2, 2);
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .activeLayerNameIs("Filter 3")
@@ -322,7 +323,7 @@ class SmartFilterTest {
         redo("Delete Filter 1");
         // redoing the deletion re-runs the chain again
         checkNumFilterRuns(0, 3, 3);
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 2", "Filter 3")
             .activeLayerNameIs("Filter 2")
@@ -336,7 +337,7 @@ class SmartFilterTest {
 
         // deleting the middle filter means only the last filter needs to be re-run
         checkNumFilterRuns(0, 0, 1);
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 3")
             .activeLayerNameIs("Filter 3")
@@ -346,7 +347,7 @@ class SmartFilterTest {
         undo("Delete Filter 2");
         // undoing the deletion re-runs the last filter
         checkNumFilterRuns(0, 0, 2);
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .activeLayerNameIs("Filter 3")
@@ -355,7 +356,7 @@ class SmartFilterTest {
         redo("Delete Filter 2");
         // redoing the deletion re-runs the last filter again
         checkNumFilterRuns(0, 0, 3);
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 3")
             .activeLayerNameIs("Filter 3")
@@ -369,7 +370,7 @@ class SmartFilterTest {
 
         // deleting the last filter doesn't require any re-runs
         checkNumFilterRuns(0, 0, 0);
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2")
             .activeLayerNameIs("Filter 2")
@@ -379,7 +380,7 @@ class SmartFilterTest {
         undo("Delete Filter 3");
         // undoing the deletion doesn't require re-runs
         checkNumFilterRuns(0, 0, 0);
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
             .activeLayerNameIs("Filter 3")
@@ -388,7 +389,7 @@ class SmartFilterTest {
         redo("Delete Filter 3");
         // redoing the deletion doesn't require re-runs
         checkNumFilterRuns(0, 0, 0);
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2")
             .activeLayerNameIs("Filter 2")
@@ -406,7 +407,7 @@ class SmartFilterTest {
         // the last filter (Filter 3) to run once
         forceRecalculatingImage();
         checkNumFilterRuns(0, 1, 1);
-        soIconChecker.verifyUpdateCounts(1, 0);
+        soIconChecker.verifyOnlyLayerUpdated(1);
 
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 4", "Filter 3")
@@ -420,7 +421,7 @@ class SmartFilterTest {
         // the first time, and the last filter (Filter 3) runs for the second time
         checkNumFilterRuns(0, 1, 2);
 
-        soIconChecker.verifyUpdateCounts(2, 0);
+        soIconChecker.verifyOnlyLayerUpdated(2);
 
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 2", "Filter 3")
@@ -430,7 +431,7 @@ class SmartFilterTest {
         redo("Replace Filter");
         checkNumFilterRuns(0, 2, 3);
 
-        soIconChecker.verifyUpdateCounts(3, 0);
+        soIconChecker.verifyOnlyLayerUpdated(3);
 
         assertThat(smartObject)
             .smartFilterNamesAre("Filter 1", "Filter 4", "Filter 3")

@@ -28,7 +28,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Custom AssertJ assertions for {@link ContentLayer} objects.
  */
 public class ContentLayerAssert<S extends ContentLayerAssert<S, T>, T extends ContentLayer> extends LayerAssert<S, T> {
-    public ContentLayerAssert(T actual, Class<S> selfType) {
+    public ContentLayerAssert(T actual) {
+        super(actual, ContentLayerAssert.class);
+    }
+
+    protected ContentLayerAssert(T actual, Class<?> selfType) {
         super(actual, selfType);
     }
 

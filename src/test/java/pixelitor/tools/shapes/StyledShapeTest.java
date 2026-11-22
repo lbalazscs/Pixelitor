@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -21,7 +21,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.gui.View;
 import pixelitor.tools.Tools;
 import pixelitor.tools.transform.TransformBox;
@@ -39,13 +40,13 @@ class StyledShapeTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
         Tools.SHAPES.reset();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        Composition comp = TestHelper.createEmptyComp("StyledShapeTest");
+        Composition comp = TestComps.createEmptyComp("StyledShapeTest");
         view = comp.getView();
     }
 

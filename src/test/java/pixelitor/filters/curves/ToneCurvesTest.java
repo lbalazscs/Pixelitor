@@ -19,7 +19,7 @@ package pixelitor.filters.curves;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.gui.UserPreset;
 import pixelitor.filters.util.Channel;
 import pixelitor.filters.util.ColorSpace;
@@ -34,7 +34,7 @@ class ToneCurvesTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @Test

@@ -18,12 +18,10 @@
 package pixelitor.filters.gui;
 
 import org.junit.jupiter.api.*;
-import pixelitor.TestHelper;
+import pixelitor.HistoryHelper;
+import pixelitor.UnitTestEnv;
 
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
 
 @DisplayName("BooleanParam tests")
@@ -31,12 +29,12 @@ import static pixelitor.assertions.PixelitorAssertions.assertThat;
 class BooleanParamTest {
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode(true);
+        UnitTestEnv.init(true);
     }
 
     @AfterEach
     void afterEachTest() {
-        TestHelper.verifyAndClearHistory();
+        HistoryHelper.verifyAndClearHistory();
     }
 
     @Test

@@ -19,7 +19,9 @@ package pixelitor.layers;
 
 import org.junit.jupiter.api.*;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.HistoryHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.history.History;
 
 import java.util.ArrayList;
@@ -36,25 +38,25 @@ class LayerGroupTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        // create a compositon with two layers and no masks
-        comp = TestHelper.createComp("LayerGroupTest", 2, false);
+        // create a composition with two layers and no masks
+        comp = TestComps.createComp("LayerGroupTest", 2, false);
         layer1 = comp.getLayer(0); // "layer 1"
         layer2 = comp.getLayer(1); // "layer 2", the active layer by default
 
         assertThat(comp)
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .layerNamesAre("layer 1", "layer 2")
             .activeLayerIs(layer2)
             .invariantsAreOK();
 
         // create a group with two layers
-        layer3 = TestHelper.createEmptyImageLayer(comp, "layer 3");
-        layer4 = TestHelper.createEmptyImageLayer(comp, "layer 4");
+        layer3 = TestLayers.createEmptyImageLayer(comp, "layer 3");
+        layer4 = TestLayers.createEmptyImageLayer(comp, "layer 4");
 
         String groupName = "Test Group";
         group = new LayerGroup(comp, groupName, List.of(layer3, layer4));
@@ -76,7 +78,7 @@ class LayerGroupTest {
         group.activate();
 
         assertThat(comp)
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "layer 2", groupName)
             .activeLayerIs(group)
             .invariantsAreOK();
@@ -96,7 +98,7 @@ class LayerGroupTest {
     void testSetBlendingMode() {
         // change to Normal (non-pass-through)
         group.setBlendingMode(BlendingMode.NORMAL, true, true);
-        TestHelper.assertHistoryEditsAre("Blending Mode Change");
+        HistoryHelper.assertHistoryEditsAre("Blending Mode Change");
         assertThat(group)
             .hasBlendingMode(BlendingMode.NORMAL)
             .isNotPassThrough()
@@ -120,124 +122,24 @@ class LayerGroupTest {
     }
 
     @Test
-    @DisplayName("Add layer increases layer count")
-    void testAddLayer() {
-        Layer layer5 = TestHelper.createEmptyImageLayer(comp, "layer 5");
-
-        group.addWithHistory(layer5, "Add Layer");
-        assertThat(group)
-            .hasNumLayers(3)
-            .layersAre(layer3, layer4, layer5)
-            .listContainsLayer(layer5);
-        assertThat(layer5).hasHolder(group);
-        TestHelper.assertHistoryEditsAre("Add Layer");
-
-        History.undo("Add Layer");
-        assertThat(group)
-            .hasNumLayers(2)
-            .layersAre(layer3, layer4);
-
-        History.redo("Add Layer");
-        assertThat(group)
-            .hasNumLayers(3)
-            .layersAre(layer3, layer4, layer5);
-    }
-
-    @Test
-    @DisplayName("Delete first layer in group updates active layer")
-    void testDeleteFirstLayer() {
-        // precondition: group has layer3, layer4. Group is active.
-        assertThat(group).layersAre(layer3, layer4);
-        assertThat(comp).activeLayerIs(group);
-
-        // activate the first layer inside the group
-        layer3.activate();
-        assertThat(comp).activeLayerIs(layer3);
-
-        // delete the first layer (layer3)
-        group.deleteLayer(layer3, true);
-        TestHelper.assertHistoryEditsAre("Delete " + layer3.getName());
-        assertThat(group)
-            .hasNumLayers(1)
-            .layersAre(layer4);
-        assertThat(comp)
-            .activeLayerIs(layer4)
-            .invariantsAreOK();
-
-        History.undo("Delete " + layer3.getName());
-        assertThat(group)
-            .hasNumLayers(2)
-            .layersAre(layer3, layer4);
-        assertThat(comp)
-            .activeLayerIs(layer3) // active layer restored (it was active before delete)
-            .invariantsAreOK();
-
-        History.redo("Delete " + layer3.getName());
-        assertThat(group)
-            .hasNumLayers(1)
-            .layersAre(layer4);
-        assertThat(comp)
-            .activeLayerIs(layer4)
-            .invariantsAreOK();
-    }
-
-    @Test
-    @DisplayName("Delete last layer in group updates active layer")
-    void testDeleteLastLayer() {
-        // precondition: group has layer3, layer4. Group is active.
-        assertThat(group).layersAre(layer3, layer4);
-        assertThat(comp).activeLayerIs(group);
-
-        // activate the last layer inside the group
-        layer4.activate();
-        assertThat(comp).activeLayerIs(layer4);
-
-        // delete the last layer (layer4)
-        group.deleteLayer(layer4, true);
-        TestHelper.assertHistoryEditsAre("Delete " + layer4.getName());
-        assertThat(group)
-            .hasNumLayers(1)
-            .layersAre(layer3);
-        assertThat(comp)
-            .activeLayerIs(layer3) // active layer should become the new last (previous) layer
-            .invariantsAreOK();
-
-        History.undo("Delete " + layer4.getName());
-        assertThat(group)
-            .hasNumLayers(2)
-            .layersAre(layer3, layer4);
-        assertThat(comp)
-            .activeLayerIs(layer4) // active layer restored
-            .invariantsAreOK();
-
-        History.redo("Delete " + layer4.getName());
-        assertThat(group)
-            .hasNumLayers(1)
-            .layersAre(layer3);
-        assertThat(comp)
-            .activeLayerIs(layer3)
-            .invariantsAreOK();
-    }
-
-    @Test
     @DisplayName("Delete only layer in group makes group active")
     void testDeleteOnlyLayer() {
         // modify setup: create group with only one layer
-        comp = TestHelper.createComp("SingleLayerGroupTest", 1, false); // Comp with layer1
+        comp = TestComps.createComp("SingleLayerGroupTest", 1, false); // Comp with layer1
         layer1 = comp.getLayer(0);
-        layer3 = TestHelper.createEmptyImageLayer(comp, "layer 3");
+        layer3 = TestLayers.createEmptyImageLayer(comp, "layer 3");
         group = new LayerGroup(comp, "Single Layer Group", new ArrayList<>(List.of(layer3)));
         comp.addLayerWithoutUI(group);
         group.activate(); // activate group first
         layer3.activate(); // then activate the layer inside
 
-        assertThat(comp).numLayersIs(2).layerNamesAre("layer 1", "Single Layer Group").activeLayerIs(layer3);
+        assertThat(comp).hasNumLayers(2).layerNamesAre("layer 1", "Single Layer Group").activeLayerIs(layer3);
         assertThat(group).hasNumLayers(1).layersAre(layer3);
         History.clear();
 
         // Delete the only layer (layer3)
         group.deleteLayer(layer3, true);
-        TestHelper.assertHistoryEditsAre("Delete " + layer3.getName());
+        HistoryHelper.assertHistoryEditsAre("Delete " + layer3.getName());
         assertThat(group).isEmpty();
         assertThat(comp)
             .activeLayerIs(group) // active layer should become the group itself
@@ -265,7 +167,7 @@ class LayerGroupTest {
         int groupIndex = comp.indexOf(group);
         assertThat(groupIndex).isEqualTo(2);
         assertThat(comp)
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "layer 2", "Test Group");
         assertThat(group)
             .layersAre(layer3, layer4);
@@ -276,9 +178,9 @@ class LayerGroupTest {
 
         // ungroup
         group.ungroup();
-        TestHelper.assertHistoryEditsAre("Ungrouping");
+        HistoryHelper.assertHistoryEditsAre("Ungrouping");
         assertThat(comp)
-            .numLayersIs(4)
+            .hasNumLayers(4)
             .layerNamesAre("layer 1", "layer 2", "layer 3", "layer 4")
             .activeLayerIs(layer4) // active layer preserved
             .invariantsAreOK();
@@ -287,7 +189,7 @@ class LayerGroupTest {
 
         History.undo("Ungrouping");
         assertThat(comp)
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "layer 2", "Test Group")
             .layersAre(layer1, layer2, group) // group is back at index 2
             .activeLayerIs(layer4) // still active (inside group)
@@ -298,7 +200,7 @@ class LayerGroupTest {
 
         History.redo("Ungrouping");
         assertThat(comp)
-            .numLayersIs(4)
+            .hasNumLayers(4)
             .layerNamesAre("layer 1", "layer 2", "layer 3", "layer 4")
             .activeLayerIs(layer4) // active layer preserved
             .invariantsAreOK();
@@ -307,17 +209,17 @@ class LayerGroupTest {
     }
 
     @Test
-    @DisplayName("Duplicate layer group copies group and its contents")
+    @DisplayName("Duplicate layer group copies the group and its contents")
     void testDuplicateLayerGroup() {
         // precondition: comp has layer1, layer2, group(layer3, layer4). Group is active.
-        assertThat(comp).numLayersIs(3).activeLayerIs(group);
+        assertThat(comp).hasNumLayers(3).activeLayerIs(group);
 
         // duplicate the active layer (which is the group)
         comp.duplicateActiveLayer();
-        TestHelper.assertHistoryEditsAre("Duplicate Layer");
+        HistoryHelper.assertHistoryEditsAre("Duplicate Layer");
 
         // assertions after duplicate
-        assertThat(comp).numLayersIs(4);
+        assertThat(comp).hasNumLayers(4);
         LayerGroup groupCopy = (LayerGroup) comp.getLayer(3); // added on top
 
         assertThat(groupCopy)
@@ -350,14 +252,14 @@ class LayerGroupTest {
 
         History.undo("Duplicate Layer");
         assertThat(comp)
-            .numLayersIs(3)
+            .hasNumLayers(3)
             .layerNamesAre("layer 1", "layer 2", "Test Group")
             .activeLayerIs(group) // original group active again
             .invariantsAreOK();
 
         History.redo("Duplicate Layer");
         assertThat(comp)
-            .numLayersIs(4)
+            .hasNumLayers(4)
             .layerNamesAre("layer 1", "layer 2", "Test Group", "Test Group copy");
 
         // verify the duplicated group again after redo

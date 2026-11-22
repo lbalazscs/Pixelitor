@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -17,9 +17,13 @@
 
 package pixelitor.assertions;
 
+import com.bric.geom.ShapeStringUtils;
 import org.assertj.core.api.AbstractAssert;
 import pixelitor.tools.pen.Path;
 import pixelitor.tools.pen.SubPath;
+import pixelitor.utils.Shapes;
+
+import java.awt.Shape;
 
 /**
  * Custom AssertJ assertions for {@link Path} objects.
@@ -72,6 +76,25 @@ public class PathAssert extends AbstractAssert<PathAssert, Path> {
         }
         if (numPoints != expected) {
             throw new AssertionError("Expected " + expected + ", found " + numPoints);
+        }
+
+        return this;
+    }
+
+    /**
+     * Asserts that the image-space shape of the path equals the expected shape
+     * within the given tolerance.
+     */
+    public PathAssert hasImShapeEqualTo(Shape expected, double tolerance) {
+        isNotNull();
+
+        Shape actualShape = actual.toImageSpaceShape();
+        if (!Shapes.pathsAreEqual(expected, actualShape, tolerance)) {
+            throw new AssertionError(String.format(
+                "Expected the image-space shape of %s to be%n  %s%nbut was%n  %s",
+                actual,
+                ShapeStringUtils.toString(expected),
+                ShapeStringUtils.toString(actualShape)));
         }
 
         return this;

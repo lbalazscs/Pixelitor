@@ -21,7 +21,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.gui.View;
 import pixelitor.testutils.SegmentCounter;
 import pixelitor.tools.pen.Path;
@@ -50,13 +51,13 @@ class ShapesTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        var comp = TestHelper.createEmptyComp("ShapesTest");
-        view = TestHelper.createMockViewFor(comp);
+        var comp = TestComps.createEmptyComp("ShapesTest");
+        view = comp.getView();
     }
 
     @Test

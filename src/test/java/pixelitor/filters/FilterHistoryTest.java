@@ -23,7 +23,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.HistoryHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.history.History;
 import pixelitor.layers.ImageLayer;
 import pixelitor.testutils.WithSelection;
@@ -38,14 +40,14 @@ import static org.mockito.Mockito.mock;
  * Tests to verify that the filter undo works
  * correctly under all circumstances (translation, selection)
  */
-@DisplayName("Filter History Test")
+@DisplayName("filter history test")
 class FilterHistoryTest {
     private final Filter filter = new Invert();
     private final Component busyCursorParent = mock(Component.class);
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     private static Stream<Arguments> provideParameters() {
@@ -60,7 +62,7 @@ class FilterHistoryTest {
     @ParameterizedTest
     @MethodSource("provideParameters")
     void filterHistory(WithTranslation withTranslation, WithSelection withSelection) {
-        Composition comp = TestHelper.createComp("FilterHistoryTest", 1, false);
+        Composition comp = TestComps.createComp("FilterHistoryTest", 1, false);
         withTranslation.move(comp);
         withSelection.configure(comp);
 
@@ -68,6 +70,6 @@ class FilterHistoryTest {
         ImageLayer layer = (ImageLayer) comp.getActiveLayer();
         layer.startFilter(filter, FilterContext.FILTER_WITHOUT_DIALOG, busyCursorParent);
 
-        TestHelper.assertHistoryEditsAre("Invert");
+        HistoryHelper.assertHistoryEditsAre("Invert");
     }
 }

@@ -22,7 +22,8 @@ import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.EnumSource;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.compactions.Outsets;
 import pixelitor.filters.painters.TextSettings;
 import pixelitor.history.ContentLayerMoveEdit;
@@ -48,13 +49,13 @@ class TextLayerTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        comp = TestHelper.createEmptyComp("TextLayerTest");
-        layer = TestHelper.createTextLayer(comp, "Text Layer");
+        comp = TestComps.createEmptyComp("TextLayerTest");
+        layer = TestLayers.createTextLayer(comp, "Text Layer");
         layer.updateLayerName();
         comp.add(layer);
 
@@ -62,7 +63,7 @@ class TextLayerTest {
         iconChecker = new IconUpdateChecker(layer);
 
         assertThat(comp)
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .invariantsAreOK();
         History.clear();
     }
@@ -88,12 +89,12 @@ class TextLayerTest {
 
         // the layer icon is updated when rasterizing, but not
         // through an external updateLayerIconImageAsync call
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     private void checkBeforeRasterizationState() {
         assertThat(comp)
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .typeOfLayerNIs(0, TextLayer.class);
         assertThat(layer)
             .hasUI()
@@ -103,7 +104,7 @@ class TextLayerTest {
 
     private void checkAfterRasterizationState() {
         assertThat(comp)
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .typeOfLayerNIs(0, ImageLayer.class);
 
         // the original layer was discarded, and its mask transferred
@@ -128,7 +129,7 @@ class TextLayerTest {
     void enlargeCanvas() {
         layer.enlargeCanvas(new Outsets(5, 10, 5, 5));
 
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
@@ -136,7 +137,7 @@ class TextLayerTest {
         ContentLayerMoveEdit edit = layer.createMovementEdit(5, 5);
 
         assertThat(edit).isNotNull();
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
@@ -168,6 +169,6 @@ class TextLayerTest {
             .textIs(newText)
             .hasName(expectedNewName);
 
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 }

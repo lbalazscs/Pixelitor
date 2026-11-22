@@ -113,6 +113,17 @@ public class Keyboard {
         redo(secondEdit);
     }
 
+    /**
+     * Undoes, then redoes the given edit, running a check after each step
+     * to verify the state of the application after the undo and the redo.
+     */
+    public void undoRedo(String editName, Runnable checkAfterUndo, Runnable checkAfterRedo) {
+        undo(editName);
+        checkAfterUndo.run();
+        redo(editName);
+        checkAfterRedo.run();
+    }
+
     void invert() {
         if (USE_OS_LEVEL_EVENTS) {
             // press Ctrl-I

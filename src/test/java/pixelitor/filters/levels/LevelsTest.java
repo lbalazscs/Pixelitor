@@ -18,7 +18,7 @@
 package pixelitor.filters.levels;
 
 import org.junit.jupiter.api.*;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.curves.ToneCurve;
 import pixelitor.filters.gui.UserPreset;
 import pixelitor.filters.lookup.*;
@@ -41,7 +41,7 @@ class LevelsTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach

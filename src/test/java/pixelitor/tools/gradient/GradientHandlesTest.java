@@ -20,7 +20,8 @@ package pixelitor.tools.gradient;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.gui.View;
 import pixelitor.tools.util.ArrowKey;
 import pixelitor.tools.util.DraggablePoint;
@@ -49,12 +50,12 @@ class GradientHandlesTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        view = TestHelper.createMockViewWithoutComp();
+        view = TestComps.createMockViewWithoutComp();
         PPoint startPos = new PPoint(START_X_INIT, START_Y_INIT, view);
         PPoint endPos = new PPoint(END_X_INIT, END_Y_INIT, view);
         handles = new GradientHandles(startPos, endPos, view);

@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -29,7 +29,7 @@ import static pixelitor.assertions.PixelitorAssertions.assertThat;
 class NewImageTest {
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @DisplayName("create new composition")
@@ -39,7 +39,7 @@ class NewImageTest {
         var comp = NewImage.createNewComposition(fillType,
             20, 20, "NewImageTest", Composition.DEFAULT_DPI);
         assertThat(comp)
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .canvasSizeIs(20, 20)
             .hasName("NewImageTest")
             .hasDpi(Composition.DEFAULT_DPI)

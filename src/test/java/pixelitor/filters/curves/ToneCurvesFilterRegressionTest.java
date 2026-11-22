@@ -21,7 +21,7 @@ import com.jhlabs.image.Curve;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 import pixelitor.colors.ColorSpaces;
 import pixelitor.filters.Filter;
 import pixelitor.filters.gui.UserPreset;
@@ -45,7 +45,7 @@ class ToneCurvesFilterRegressionTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @Test

@@ -20,9 +20,18 @@ package pixelitor.guitest;
 import org.assertj.swing.core.GenericTypeMatcher;
 import org.assertj.swing.core.matcher.JButtonMatcher;
 import org.assertj.swing.fixture.*;
+import org.assertj.swing.timing.Condition;
+import org.assertj.swing.timing.Pause;
+import org.assertj.swing.timing.Timeout;
 import pixelitor.utils.Rnd;
 
 import javax.swing.*;
+import java.awt.Component;
+import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+
+import static java.util.concurrent.TimeUnit.SECONDS;
 
 /**
  * Static utility methods related to AssertJ-Swing
@@ -32,76 +41,58 @@ public class GUITestUtils {
         // should not be instantiated
     }
 
+    /**
+     * Creates a component matcher from a predicate. The description
+     * is used in the messages of failed lookups.
+     */
+    static <T extends Component> GenericTypeMatcher<T> matching(Class<T> type,
+                                                                String description,
+                                                                Predicate<? super T> condition) {
+        return new GenericTypeMatcher<>(type) {
+            @Override
+            protected boolean isMatching(T component) {
+                return condition.test(component);
+            }
+
+            @Override
+            public String toString() {
+                return description;
+            }
+        };
+    }
+
     public static JButtonFixture findButtonByText(ComponentContainerFixture container, String text) {
         var matcher = JButtonMatcher.withText(text).andShowing();
         return container.button(matcher);
     }
 
-    static JMenuItemFixture findPopupMenuItemByText(JPopupMenuFixture popupMenu, String text, boolean onlyIfVisible) {
-        return popupMenu.menuItem(
-            new GenericTypeMatcher<>(JMenuItem.class) {
-                @Override
-                protected boolean isMatching(JMenuItem menuItem) {
-                    if (onlyIfVisible && !menuItem.isShowing()) {
-                        return false;
-                    }
-                    String menuItemText = menuItem.getText();
-                    if (menuItemText == null) {
-                        menuItemText = "";
-                    }
-                    return menuItemText.equals(text);
-                }
-
-                @Override
-                public String toString() {
-                    return "[Popup menu item Matcher, text = " + text + "]";
-                }
-            });
+    static JMenuItemFixture findPopupMenuItemByText(JPopupMenuFixture popupMenu,
+                                                    String text,
+                                                    boolean onlyIfVisible) {
+        return popupMenu.menuItem(matching(JMenuItem.class,
+            "popup menu item with text = " + text,
+            menuItem -> (!onlyIfVisible || menuItem.isShowing())
+                && text.equals(Objects.toString(menuItem.getText(), ""))));
     }
 
-    static JButtonFixture findButtonByActionName(ComponentContainerFixture container, String actionName) {
-        return container.button(
-            new GenericTypeMatcher<>(JButton.class) {
-                @Override
-                protected boolean isMatching(JButton button) {
-                    if (!button.isShowing()) {
-                        return false; // not interested in buttons that are not currently displayed
-                    }
-                    Action action = button.getAction();
-                    if (action == null) {
-                        return false;
-                    }
-                    String buttonActionName = (String) action.getValue(Action.NAME);
-                    return actionName.equals(buttonActionName);
-                }
-
-                @Override
-                public String toString() {
-                    return "[Button Action Name Matcher, action name = " + actionName + "]";
-                }
-            });
+    static JButtonFixture findButtonByActionName(ComponentContainerFixture container,
+                                                 String actionName) {
+        return container.button(matching(JButton.class,
+            "button with action name = " + actionName,
+            button -> button.isShowing() && hasActionName(button, actionName)));
     }
 
-    static JButtonFixture findButtonByToolTip(ComponentContainerFixture container, String toolTip) {
-        return container.button(
-            new GenericTypeMatcher<>(JButton.class) {
-                @Override
-                protected boolean isMatching(JButton button) {
-                    if (!button.isShowing()) {
-                        return false; // not interested in buttons that are not currently displayed
-                    }
-                    String buttonToolTip = button.getToolTipText();
-                    if (buttonToolTip == null) {
-                        buttonToolTip = "";
-                    }
-                    return buttonToolTip.equals(toolTip);
-                }
+    private static boolean hasActionName(JButton button, String actionName) {
+        Action action = button.getAction();
+        return action != null && actionName.equals(action.getValue(Action.NAME));
+    }
 
-                @Override
-                public String toString() {
-                    return "[Button Tooltip Matcher, tooltip = " + toolTip + "]";
-                }
-            });
+    static JButtonFixture findButtonByToolTip(ComponentContainerFixture container,
+                                              String toolTip) {
+        return container.button(matching(JButton.class,
+            "button with tooltip = " + toolTip,
+            button -> button.isShowing()
+                && toolTip.equals(Objects.toString(button.getToolTipText(), ""))));
     }
 
     static void slideRandomly(JSliderFixture slider) {
@@ -134,5 +125,20 @@ public class GUITestUtils {
 
     static void clickRandomly(double p, JButtonFixture button) {
         Rnd.runWithProbability(button::click, p);
+    }
+
+    /**
+     * Polls the condition until it becomes true, and fails with a
+     * WaitTimedOutError if that doesn't happen within the timeout.
+     * The condition runs on the calling (test) thread, so it must
+     * use {@link EDT} to access any GUI state.
+     */
+    public static void waitUntil(String description, int timeoutSeconds, BooleanSupplier condition) {
+        Pause.pause(new Condition(description) {
+            @Override
+            public boolean test() {
+                return condition.getAsBoolean();
+            }
+        }, Timeout.timeout(timeoutSeconds, SECONDS));
     }
 }

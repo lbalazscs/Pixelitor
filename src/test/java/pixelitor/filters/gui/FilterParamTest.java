@@ -21,7 +21,7 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.MethodSource;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.gui.IntChoiceParam.Item;
 import pixelitor.filters.jhlabsproxies.JHWeave;
 
@@ -56,7 +56,7 @@ class FilterParamTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
@@ -67,7 +67,7 @@ class FilterParamTest {
 
     static Stream<AbstractFilterParam> instancesToTest() {
         // this method runs before beforeAllTests
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
 
         return Stream.of(
             new RangeParam("Param Name", 0, 0, 10),

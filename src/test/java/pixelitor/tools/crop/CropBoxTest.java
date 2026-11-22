@@ -24,20 +24,13 @@ import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.util.stream.Stream;
 
-import static java.awt.Cursor.E_RESIZE_CURSOR;
-import static java.awt.Cursor.NE_RESIZE_CURSOR;
-import static java.awt.Cursor.NW_RESIZE_CURSOR;
-import static java.awt.Cursor.N_RESIZE_CURSOR;
-import static java.awt.Cursor.SE_RESIZE_CURSOR;
-import static java.awt.Cursor.SW_RESIZE_CURSOR;
-import static java.awt.Cursor.S_RESIZE_CURSOR;
-import static java.awt.Cursor.W_RESIZE_CURSOR;
+import static java.awt.Cursor.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 @DisplayName("CropBox tests")
@@ -45,7 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CropBoxTest {
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @DisplayName("resize by handle")

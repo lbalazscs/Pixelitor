@@ -17,12 +17,10 @@
 
 package pixelitor.assertions;
 
-import org.assertj.core.api.AbstractAssert;
 import pixelitor.Composition;
 import pixelitor.layers.ContentLayer;
 import pixelitor.layers.ImageLayer;
 import pixelitor.layers.Layer;
-import pixelitor.layers.LayerUI;
 import pixelitor.tools.pen.Path;
 
 import java.awt.Color;
@@ -30,18 +28,14 @@ import java.awt.Point;
 import java.awt.Shape;
 import java.awt.geom.Rectangle2D;
 import java.awt.image.BufferedImage;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Objects;
-import java.util.stream.Collectors;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.Assert.assertEquals;
+import static pixelitor.assertions.PixelitorAssertions.assertThat;
 
 /**
  * Custom AssertJ assertions for {@link Composition} objects.
  */
-public class CompositionAssert extends AbstractAssert<CompositionAssert, Composition> {
+public class CompositionAssert extends LayerHolderAssert<CompositionAssert, Composition> {
     public CompositionAssert(Composition actual) {
         super(actual, CompositionAssert.class);
         assert actual.checkInvariants();
@@ -87,94 +81,6 @@ public class CompositionAssert extends AbstractAssert<CompositionAssert, Composi
         return this;
     }
 
-    public CompositionAssert numLayersIs(int numLayers) {
-        isNotNull();
-
-        int actualNumLayers = actual.getNumLayers();
-        if (actualNumLayers != numLayers) {
-            failWithMessage("""
-                Expecting number of layers of:
-                  <%s>
-                to be:
-                  <%s>
-                but was:
-                  <%s>""", actual, numLayers, actualNumLayers);
-        }
-
-        return this;
-    }
-
-    public CompositionAssert layerNamesAre(String... expected) {
-        isNotNull();
-
-        assertThat(actual.directChildrenStream())
-            .extracting(Layer::getName)
-            .containsExactly(expected);
-
-        return this;
-    }
-
-    /**
-     * Verifies that the composition contains exactly the given direct child layers, in the specified order.
-     */
-    public CompositionAssert layersAre(Layer... expectedLayers) {
-        isNotNull();
-        List<Layer> actualLayers = actual.directChildrenStream().collect(Collectors.toList());
-        assertThat(actualLayers)
-            .withFailMessage("Expected composition '%s' to contain exactly layers %s in order, but found %s.",
-                actual.getName(), Arrays.toString(expectedLayers), actualLayers)
-            .containsExactly(expectedLayers);
-        return myself;
-    }
-
-    public CompositionAssert layerNHasMask(int n) {
-        isNotNull();
-
-        assertThat(actual.getLayer(n)
-            .hasMask())
-            .isTrue();
-
-        return this;
-    }
-
-    public CompositionAssert firstLayerHasMask() {
-        return layerNHasMask(0);
-    }
-
-    public CompositionAssert secondLayerHasMask() {
-        return layerNHasMask(1);
-    }
-
-    public CompositionAssert activeLayerIsAtIndex(int expected) {
-        isNotNull();
-
-        int actualIndex = actual.indexOf(actual.getActiveLayer());
-        if (actualIndex != expected) {
-            failWithMessage("""
-                    
-                Expecting active layer index of:
-                  <%s>
-                to be:
-                  <%s>
-                but was:
-                  <%s>""", actual, expected, actualIndex);
-        }
-
-        return this;
-    }
-
-    public CompositionAssert firstLayerIsActive() {
-        return activeLayerIsAtIndex(0);
-    }
-
-    public CompositionAssert secondLayerIsActive() {
-        return activeLayerIsAtIndex(1);
-    }
-
-    public CompositionAssert thirdLayerIsActive() {
-        return activeLayerIsAtIndex(2);
-    }
-
     public CompositionAssert canvasSizeIs(int w, int h) {
         isNotNull();
 
@@ -190,23 +96,6 @@ public class CompositionAssert extends AbstractAssert<CompositionAssert, Composi
                 but was:
                   <%dx%d>""";
             failWithMessage(msg, actual, w, h, actualCanvasWidth, actualCanvasHeight);
-        }
-
-        return this;
-    }
-
-    public CompositionAssert hasName(String name) {
-        isNotNull();
-
-        String actualName = actual.getName();
-        if (!Objects.equals(actualName, name)) {
-            failWithMessage("""
-                Expecting name of:
-                  <%s>
-                to be:
-                  <%s>
-                but was:
-                  <%s>""", actual, name, actualName);
         }
 
         return this;
@@ -236,6 +125,62 @@ public class CompositionAssert extends AbstractAssert<CompositionAssert, Composi
         return this;
     }
 
+    public CompositionAssert activeImageLayerAndMaskSizeIs(int w, int h) {
+        isNotNull();
+
+        ImageLayer activeLayer = (ImageLayer) actual.getActiveLayer();
+        assertThat(activeLayer).imageAndMaskSizeIs(w, h);
+
+        return this;
+    }
+
+    public CompositionAssert allImageLayersHaveSize(int w, int h) {
+        isNotNull();
+        actual.forEachNestedLayerOfType(ImageLayer.class, layer ->
+            assertThat(layer).imageSizeIs(w, h));
+        return this;
+    }
+
+    public CompositionAssert allMasksHaveSize(int w, int h) {
+        isNotNull();
+        actual.forEachNestedLayerOfType(ImageLayer.class, layer -> {
+            if (layer.hasMask()) {
+                assertThat(layer.getMask()).imageSizeIs(w, h);
+            }
+        });
+        return this;
+    }
+
+    public CompositionAssert allImageLayersAndMasksHaveSize(int w, int h) {
+        isNotNull();
+        actual.forEachNestedLayerOfType(ImageLayer.class, layer ->
+            assertThat(layer).imageAndMaskSizeIs(w, h));
+        return this;
+    }
+
+    public CompositionAssert allImageLayersAndMasksHaveMinSize(int minWidth, int minHeight) {
+        isNotNull();
+        actual.forEachNestedLayerOfType(ImageLayer.class, layer -> {
+            checkMinImageSize("layer '" + layer.getName() + "'", layer.getImage(), minWidth, minHeight);
+            if (layer.hasMask()) {
+                checkMinImageSize("mask of layer '" + layer.getName() + "'", layer.getMask().getImage(), minWidth, minHeight);
+            }
+        });
+        return this;
+    }
+
+    private void checkMinImageSize(String target, BufferedImage image, int minWidth, int minHeight) {
+        int actualWidth = image.getWidth();
+        int actualHeight = image.getHeight();
+        if (actualWidth < minWidth || actualHeight < minHeight) {
+            failWithMessage("""
+                Expecting image size of %s in <%s> to be at least:
+                  <%dx%d>
+                but was:
+                  <%dx%d>""", target, actual, minWidth, minHeight, actualWidth, actualHeight);
+        }
+    }
+
     public CompositionAssert activeLayerTranslationIs(Point p) {
         return activeLayerTranslationIs(p.x, p.y);
     }
@@ -250,46 +195,59 @@ public class CompositionAssert extends AbstractAssert<CompositionAssert, Composi
         return this;
     }
 
-    public CompositionAssert activeLayerAndMaskImageSizeIs(int w, int h) {
+    public CompositionAssert allImageLayersHaveTranslation(int tx, int ty) {
+        return allImageLayersHaveTranslation(new Point(tx, ty));
+    }
+
+    public CompositionAssert allImageLayersHaveTranslation(Point expected) {
         isNotNull();
+        actual.forEachNestedLayerOfType(ImageLayer.class, layer ->
+            assertThat(layer).translationIs(expected));
+        return this;
+    }
 
-        var layer = (ImageLayer) actual.getActiveLayer();
-        var image = layer.getImage();
-        assertEquals("width", w, image.getWidth());
-        assertEquals("height", h, image.getHeight());
+    public CompositionAssert allMasksHaveTranslation(int tx, int ty) {
+        return allMasksHaveTranslation(new Point(tx, ty));
+    }
 
-        if (layer.hasMask()) {
-            var maskImage = layer.getMask().getImage();
-            assertEquals("mask width", w, maskImage.getWidth());
-            assertEquals("mask height", h, maskImage.getHeight());
-        }
+    public CompositionAssert allMasksHaveTranslation(Point expected) {
+        isNotNull();
+        actual.forEachNestedLayerOfType(ImageLayer.class, layer -> {
+            if (layer.hasMask()) {
+                assertThat(layer.getMask()).translationIs(expected);
+            }
+        });
+        return this;
+    }
 
+    public CompositionAssert allImageLayersAndMasksHaveTranslation(int tx, int ty) {
+        return allImageLayersAndMasksHaveTranslation(new Point(tx, ty));
+    }
+
+    public CompositionAssert allImageLayersAndMasksHaveTranslation(Point expected) {
+        return allImageLayersHaveTranslation(expected)
+            .allMasksHaveTranslation(expected);
+    }
+
+    public CompositionAssert allLayersHaveMask(boolean expected) {
+        isNotNull();
+        actual.forEachNestedLayer(layer ->
+            assertThat(layer).hasMask(expected), false);
         return this;
     }
 
     public CompositionAssert selectionBoundsIs(Rectangle2D rect) {
-        isNotNull();
+        hasSelection(); // check for better error messages
 
-        var selection = actual.getSelection();
-        var selShapeBounds = selection.getShapeBounds2D();
+        var selShapeBounds = actual.getSelection().getShapeBounds2D();
         assertEquals("selection bounds", rect, selShapeBounds);
-
         return this;
     }
 
     public CompositionAssert invariantsAreOK() {
         isNotNull();
 
-        assert actual.checkInvariants();
-
-        return this;
-    }
-
-    public CompositionAssert typeOfLayerNIs(int index, Class<? extends Layer> type) {
-        isNotNull();
-
-        Layer layer = actual.getLayer(index);
-        assertThat(layer).isInstanceOf(type);
+        actual.checkInvariants();
 
         return this;
     }
@@ -300,46 +258,6 @@ public class CompositionAssert extends AbstractAssert<CompositionAssert, Composi
         assertThat(actual.getSelectionShape()).isEqualTo(shape);
 
         return this;
-    }
-
-    public CompositionAssert allLayerUIsAreOK() {
-        isNotNull();
-
-        for (int i = 0; i < actual.getNumLayers(); i++) {
-            checkLayerUI(i);
-        }
-
-        return this;
-    }
-
-    private void checkLayerUI(int i) {
-        Layer layer = actual.getLayer(i);
-        String layerClassName = layer.getClass().getSimpleName();
-        LayerUI layerUI = layer.getUI();
-        if (layerUI == null) {
-            failWithMessage("%s #%d ('%s') has no UI",
-                layerClassName, i, layer.getName());
-        }
-        if (layer.hasMask()) {
-            LayerUI maskUI = layer.getMask().getUI();
-            if (maskUI == null) {
-                failWithMessage("The mask of %s #%d ('%s') has no UI",
-                    layerClassName, i, layer.getName());
-            }
-            if (maskUI != layerUI) {
-                failWithMessage("The mask of the %s #%d ('%s') has a different UI than the layer",
-                    layerClassName, i, layer.getName());
-            }
-            if (!maskUI.hasMaskIcon()) {
-                failWithMessage("The mask UI of the %s #%d ('%s') has no mask icon",
-                    layerClassName, i, layer.getName());
-            }
-        } else { // the layer has no mask
-            if (layerUI.hasMaskIcon()) {
-                failWithMessage("The UI of the %s #%d ('%s') has an unexpected mask icon",
-                    layerClassName, i, layer.getName());
-            }
-        }
     }
 
     public CompositionAssert hasGuides() {

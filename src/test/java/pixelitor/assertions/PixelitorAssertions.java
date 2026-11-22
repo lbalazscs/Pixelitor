@@ -25,6 +25,7 @@ import pixelitor.filters.gui.FilterParam;
 import pixelitor.filters.gui.IntChoiceParam;
 import pixelitor.filters.painters.AreaEffects;
 import pixelitor.gui.utils.NamedAction;
+import pixelitor.guides.Guides;
 import pixelitor.history.PixelitorEdit;
 import pixelitor.layers.*;
 import pixelitor.selection.Selection;
@@ -42,6 +43,10 @@ import java.awt.image.BufferedImage;
 public class PixelitorAssertions extends Assertions {
     public static CompositionAssert assertThat(Composition actual) {
         return new CompositionAssert(actual);
+    }
+
+    public static LayerHolderAssert<?, LayerHolder> assertThat(LayerHolder actual) {
+        return new LayerHolderAssert<>(actual);
     }
 
     public static CanvasAssert assertThat(Canvas actual) {
@@ -84,14 +89,12 @@ public class PixelitorAssertions extends Assertions {
         return new NamedActionAssert(actual);
     }
 
-    @SuppressWarnings("unchecked")
-    public static LayerAssert<?, ?> assertThat(Layer actual) {
-        return new LayerAssert<>(actual, LayerAssert.class);
+    public static LayerAssert<?, Layer> assertThat(Layer actual) {
+        return new LayerAssert<>(actual);
     }
 
-    @SuppressWarnings("unchecked")
-    public static ContentLayerAssert<?, ?> assertThat(ContentLayer actual) {
-        return new ContentLayerAssert<>(actual, ContentLayerAssert.class);
+    public static ContentLayerAssert<?, ContentLayer> assertThat(ContentLayer actual) {
+        return new ContentLayerAssert<>(actual);
     }
 
     public static ImageLayerAssert assertThat(ImageLayer actual) {
@@ -102,9 +105,8 @@ public class PixelitorAssertions extends Assertions {
         return new TextLayerAssert(actual);
     }
 
-    @SuppressWarnings("unchecked")
-    public static AdjustmentLayerAssert<? extends AdjustmentLayerAssert, AdjustmentLayer> assertThat(AdjustmentLayer actual) {
-        return new AdjustmentLayerAssert<>(actual, AdjustmentLayerAssert.class);
+    public static AdjustmentLayerAssert<?, AdjustmentLayer> assertThat(AdjustmentLayer actual) {
+        return new AdjustmentLayerAssert<>(actual);
     }
 
     public static SmartObjectAssert assertThat(SmartObject actual) {
@@ -115,17 +117,16 @@ public class PixelitorAssertions extends Assertions {
         return new SmartFilterAssert(actual);
     }
 
-    public static GroupLayerAssert assertThat(LayerGroup actual) {
-        return new GroupLayerAssert(actual);
+    public static LayerGroupAssert assertThat(LayerGroup actual) {
+        return new LayerGroupAssert(actual);
     }
 
     public static BufferedImageAssert assertThat(BufferedImage actual) {
         return new BufferedImageAssert(actual);
     }
 
-    @SuppressWarnings("unchecked")
-    public static FilterParamAssert<?, ?> assertThat(FilterParam actual) {
-        return new FilterParamAssert<>(actual, FilterParamAssert.class);
+    public static FilterParamAssert<?, FilterParam> assertThat(FilterParam actual) {
+        return new FilterParamAssert<>(actual);
     }
 
     public static IntChoiceParamAssert assertThat(IntChoiceParam actual) {
@@ -142,5 +143,9 @@ public class PixelitorAssertions extends Assertions {
 
     public static AreaEffectsAssert assertThat(AreaEffects actual) {
         return new AreaEffectsAssert(actual);
+    }
+
+    public static GuidesAssert assertThat(Guides actual) {
+        return new GuidesAssert(actual);
     }
 }

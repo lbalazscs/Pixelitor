@@ -20,7 +20,7 @@ package pixelitor.filters.channels;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.gui.UserPreset;
 import pixelitor.filters.lookup.ChannelLookup;
 import pixelitor.filters.lookup.FastLookupOp;
@@ -39,7 +39,7 @@ class ChannelAdjustmentsModelTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach

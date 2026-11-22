@@ -18,12 +18,9 @@
 package pixelitor.filters.gui;
 
 import org.junit.jupiter.api.*;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
 import static pixelitor.assertions.PixelitorAssertions.assertThatThrownBy;
 import static pixelitor.gui.utils.SliderSpinner.LabelPosition.NONE;
@@ -33,7 +30,7 @@ import static pixelitor.gui.utils.SliderSpinner.LabelPosition.NONE;
 class RangeParamTest {
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @Test

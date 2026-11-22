@@ -18,7 +18,8 @@
 package pixelitor.tools.transform;
 
 import org.junit.jupiter.api.*;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.compactions.FlipDirection;
 import pixelitor.compactions.QuadrantAngle;
 import pixelitor.gui.View;
@@ -77,12 +78,12 @@ class TransformBoxTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        var comp = TestHelper.createRealComp("TransformBoxTest", ColorFillLayer.class);
+        var comp = TestComps.createComp("TransformBoxTest", ColorFillLayer.class);
         view = comp.getView();
     }
 

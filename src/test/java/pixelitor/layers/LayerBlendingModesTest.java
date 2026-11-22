@@ -21,7 +21,8 @@ import org.jdesktop.swingx.painter.AbstractLayoutPainter.HorizontalAlignment;
 import org.jdesktop.swingx.painter.AbstractLayoutPainter.VerticalAlignment;
 import org.junit.jupiter.api.*;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.Invert;
 import pixelitor.filters.NoOpFilter;
 import pixelitor.filters.painters.AreaEffects;
@@ -32,7 +33,7 @@ import java.awt.Color;
 import java.awt.Font;
 
 import static pixelitor.Composition.fromImage;
-import static pixelitor.TestHelper.create1x1Image;
+import static pixelitor.TestUtils.create1x1Image;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
 import static pixelitor.layers.BlendingMode.*;
 
@@ -53,15 +54,15 @@ class LayerBlendingModesTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode(false);
+        UnitTestEnv.init(false);
     }
 
     @BeforeEach
     void beforeEachTest() {
         comp = fromImage(create1x1Image(lowerColor), null, "LayerBlendingModesTest");
-        TestHelper.createMockViewFor(comp);
+        TestComps.createMockViewFor(comp);
 
-        upperLayer = TestHelper.createImageLayer(
+        upperLayer = TestLayers.createImageLayer(
             comp, create1x1Image(upperColor), "Layer 2");
         comp.addLayerWithoutUI(upperLayer);
 
@@ -72,9 +73,9 @@ class LayerBlendingModesTest {
         assert lowerLayer.getComp() == upperLayer.getComp();
         assert upperLayer == comp.getActiveLayer();
 
-        invertAdjustment = TestHelper.createAdjustmentLayer(
+        invertAdjustment = TestLayers.createAdjustmentLayer(
             comp, "Invert", new Invert());
-        upperColorFillLayer = createColorFillLayer(upperColor);
+        upperColorFillLayer = TestLayers.createColorFillLayer(comp, upperColor, "Color Fill");
         upperColorTextLayer = createTestTextLayerWithColor(upperColor);
     }
 
@@ -210,7 +211,7 @@ class LayerBlendingModesTest {
         // adding an invert adjustment should deliver the inverted color
         Color inverted = invert(expectedColor);
         comp.addLayerWithoutUI(invertAdjustment);
-        assertThat(comp).numLayersIs(3);
+        assertThat(comp).hasNumLayers(3);
         assertCompositeColorIs(inverted);
 
         // adding a white mask to the adjustment should change nothing
@@ -237,7 +238,7 @@ class LayerBlendingModesTest {
 
         // delete the upper layer
         comp.deleteLayer(upperLayer, true);
-        assertThat(comp).numLayersIs(1);
+        assertThat(comp).hasNumLayers(1);
 
         // test the blending mode with a color fill layer of the upper color
         addLayerWithBM(upperColorFillLayer, blendingMode);
@@ -255,7 +256,7 @@ class LayerBlendingModesTest {
         // merging down the adjustment with black mask should have no effect
         comp.mergeActiveLayerDown();
         assertCompositeColorIs(lowerColor);
-        assertThat(comp).numLayersIs(1);
+        assertThat(comp).hasNumLayers(1);
 
         // test with text layer
         addLayerWithBM(upperColorTextLayer, blendingMode);
@@ -272,15 +273,15 @@ class LayerBlendingModesTest {
 
         // merging down the text layer with black mask should have no effect
         comp.mergeActiveLayerDown();
-        assertThat(comp).numLayersIs(1);
+        assertThat(comp).hasNumLayers(1);
         assertCompositeColorIs(lowerColor);
 
         // merging down the upper layer should result in the expected color
         addLayerWithBM(upperLayer, blendingMode);
-        assertThat(comp).numLayersIs(2);
+        assertThat(comp).hasNumLayers(2);
         assertCompositeColorIs(expectedColor);
         comp.mergeActiveLayerDown();
-        assertThat(comp).numLayersIs(1);
+        assertThat(comp).hasNumLayers(1);
         assertCompositeColorIs(expectedColor);
     }
 
@@ -300,13 +301,6 @@ class LayerBlendingModesTest {
             false, 0, 1, 1, 1, 0, 0);
 
         var layer = new TextLayer(comp, "T", settings);
-        layer.createUI();
-        return layer;
-    }
-
-    private ColorFillLayer createColorFillLayer(Color color) {
-        ColorFillLayer layer = TestHelper.createColorFillLayer(
-            comp, color, "Color Fill");
         layer.createUI();
         return layer;
     }

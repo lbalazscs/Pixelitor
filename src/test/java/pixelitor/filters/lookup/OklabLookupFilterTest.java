@@ -20,7 +20,7 @@ package pixelitor.filters.lookup;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 
 import java.awt.image.BufferedImage;
 
@@ -31,7 +31,7 @@ class OklabLookupFilterTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @Test

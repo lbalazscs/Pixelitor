@@ -21,7 +21,8 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.Views;
 import pixelitor.gui.View;
 import pixelitor.history.History;
@@ -30,9 +31,10 @@ import pixelitor.selection.SelectionActions;
 import pixelitor.tools.Tools;
 import pixelitor.utils.input.Modifiers;
 
+import java.awt.Rectangle;
 import java.util.stream.Stream;
 
-import static pixelitor.TestHelper.assertHistoryEditsAre;
+import static pixelitor.HistoryHelper.*;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
 import static pixelitor.history.History.redo;
 import static pixelitor.history.History.undo;
@@ -46,7 +48,7 @@ class PathToolsTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
@@ -54,11 +56,14 @@ class PathToolsTest {
         Tools.MouseDispatcher.resetMouseState();
         Tools.setActiveTool(Tools.PEN);
 
-        // A real composition that can store paths.
-        // The layer type doesn't matter.
-        comp = TestHelper.createRealComp("PenToolTest", ColorFillLayer.class, 300, 300);
+        // the layer type doesn't matter
+        comp = TestComps.createComp("PathToolsTest", ColorFillLayer.class, 300, 300);
 
         view = comp.getView(); // a mock view
+
+        // The pen tool is a singleton that keeps its state between the tests.
+        // It is already the active tool here, so the activation methods
+        // are called explicitly to re-initialize it for the new view.
         Tools.PEN.reset();
         Tools.PEN.activate();
         Tools.PEN.toolActivated(view);
@@ -108,81 +113,85 @@ class PathToolsTest {
             .isActive()
             .combinatorIs(REPLACE);
 
-        // build a quick rectangular selection by dragging
+        // create a rectangular selection from (100, 100) to (200, 200)
         press(100, 100);
         drag(150, 150);
         release(200, 200);
-
-        assertThat(comp).hasSelection();
+        assertThat(comp)
+            .hasSelection()
+            .hasNoPath();
 
         SelectionActions.getConvertToPath().actionPerformed(null);
-        assertThat(Tools.NODE)
-            .isActive();
-        assertThat(comp).doesNotHaveSelection();
+        assertThat(Tools.NODE).isActive();
+        assertThat(comp)
+            .doesNotHaveSelection()
+            .hasPath();
+        assertThat(comp.getActivePath().getImBounds())
+            .isEqualTo(new Rectangle(100, 100, 100, 100));
 
         undo("Convert Selection to Path");
-        assertThat(Tools.FREEHAND_SELECTION).isActive();
-        assertThat(comp).hasSelection();
+        assertThat(Tools.FREEHAND_SELECTION).isActive(); // current behavior, not the tool used for the selection
+        assertThat(comp)
+            .hasSelection()
+            .hasNoPath();
 
         redo("Convert Selection to Path");
-        assertThat(Tools.NODE)
-            .isActive();
-        assertThat(comp).doesNotHaveSelection();
+        assertThat(Tools.NODE).isActive();
+        assertThat(comp)
+            .doesNotHaveSelection()
+            .hasPath();
     }
 
     @Test
-    @DisplayName("undo a node tool change in pen tool")
-    void undoNodeToolChangeInPenTool() {
+    @DisplayName("undo a node tool edit while the pen tool is active")
+    void undoNodeToolEditWhilePenToolIsActive() {
         // create a 2-point path in the pen tool
         Tools.PEN.activate();
         click(100, 100);
         click(200, 100);
 
-        Path path = comp.getActivePath();
-        SubPath subpath = path.getActiveSubpath();
+        SubPath subpath = comp.getActivePath().getActiveSubpath();
         assertThat(subpath).numAnchorsIs(2).isNotClosed();
         AnchorPoint firstAnchor = subpath.getAnchor(0);
         assertThat(firstAnchor).isAt(100, 100);
 
-        // switch to the node tool
+        // switch to the node tool and drag the first anchor downwards
         Tools.NODE.activate();
         assertThat(Tools.NODE).isActive();
         assertThat(comp).hasPath();
-
-        // drag the first point downwards
         press(100, 100);
         release(100, 200);
         assertThat(firstAnchor).isAt(100, 200);
 
-        // switch back to the pen tool
+        // switch back to the pen tool and undo the move
         Tools.PEN.activate();
         assertThat(comp).hasPath();
-
-        // undo
         assertThat(firstAnchor).isAt(100, 200);
         undo("Move Anchor Point");
         assertThat(firstAnchor).isAt(100, 100);
 
-        // continue building
+        // the unfinished subpath can still be continued
         click(300, 100);
+        assertThat(subpath)
+            .numAnchorsIs(3)
+            .isNotFinished();
+        assertThat(subpath.getAnchor(2)).isAt(300, 100);
         assertThat(firstAnchor).isAt(100, 100);
     }
 
     @Test
-    @DisplayName("undo a pen tool change in node tool")
-    void undoPenToolChangeInNodeTool() {
+    @DisplayName("undo pen tool edits while the node tool is active")
+    void undoPenToolEditsWhileNodeToolIsActive() {
         SubPath subPath = createSimpleClosedPathInPenTool();
 
-        // switch to the node tool
+        // switch to the node tool and move the first anchor upwards
         Tools.NODE.activate();
         assertThat(comp).hasPath();
-
-        // move the first point upwards
-        AnchorPoint ap1 = subPath.getAnchor(0);
-        assertThat(ap1).isAt(100, 100);
+        AnchorPoint firstAnchor = subPath.getAnchor(0);
+        assertThat(firstAnchor).isAt(100, 100);
         press(100, 100);
         release(100, 50);
-        assertThat(ap1).isAt(100, 50);
+        assertThat(firstAnchor).isAt(100, 50);
 
         assertHistoryEditsAre(
             "Subpath Start",
@@ -192,12 +201,12 @@ class PathToolsTest {
             "Move Anchor Point");
 
         // undo everything
-        undo("Move Anchor Point");
-        undo("Close Subpath");
-        undo("Add Anchor Point");
-        undo("Add Anchor Point");
-        undo("Subpath Start");
-
+        undoAll(
+            "Move Anchor Point",
+            "Close Subpath",
+            "Add Anchor Point",
+            "Add Anchor Point",
+            "Subpath Start");
         assertThat(Tools.NODE).isActive();
         assertThat(comp).hasNoPath();
 
@@ -206,16 +215,14 @@ class PathToolsTest {
         assertThat(Tools.NODE).isActive();
         assertThat(comp).hasPath();
 
-        redo("Add Anchor Point");
-        redo("Add Anchor Point");
-
+        redoAll("Add Anchor Point", "Add Anchor Point");
         assertThat(subPath).isNotClosed();
         redo("Close Subpath");
         assertThat(subPath).isClosed();
 
-        assertThat(ap1).isAt(100, 100);
+        assertThat(firstAnchor).isAt(100, 100);
         redo("Move Anchor Point");
-        assertThat(ap1).isAt(100, 50);
+        assertThat(firstAnchor).isAt(100, 50);
     }
 
     @Test
@@ -284,6 +291,29 @@ class PathToolsTest {
         assertThat(comp).hasNoPath();
     }
 
+    @Test
+    @DisplayName("undo/redo of a pen tool path updates the path actions")
+    void undoRedoOfPenToolPathUpdatesPathActions() {
+        SubPath subPath = createSimpleClosedPathInPenTool();
+        Path path = comp.getActivePath();
+
+        undoAll("Close Subpath", "Add Anchor Point", "Add Anchor Point", "Subpath Start");
+        assertThat(comp).hasNoPath();
+        assertThat(Tools.PEN).pathActionAreNotEnabled();
+
+        redoAll("Subpath Start", "Add Anchor Point", "Add Anchor Point", "Close Subpath");
+        assertThat(Tools.PEN)
+            .isActive()
+            .pathActionAreEnabled();
+        assertThat(comp).activePathIs(path);
+        // redo restores the original objects, not copies
+        assertThat(path.getSubPath(0)).isSameAs(subPath);
+        assertThat(subPath)
+            .isClosed()
+            .isFinished()
+            .numAnchorsIs(3);
+    }
+
     private SubPath createSimpleClosedPathInPenTool() {
         Tools.PEN.activate();
         assertThat(Tools.PEN)
@@ -291,19 +321,15 @@ class PathToolsTest {
             .pathActionAreNotEnabled();
         assertThat(comp).hasNoPath();
 
-        // add first anchor point
+        // a triangle
         click(100, 100);
-
-        // add second anchor point
         click(200, 100);
-
-        // add third anchor point
         click(100, 200);
+        click(100, 100); // clicking on the first anchor closes the subpath
 
-        // close by clicking on the first point
-        click(100, 100);
-
-        assertThat(Tools.PEN).isActive().pathActionAreEnabled();
+        assertThat(Tools.PEN)
+            .isActive()
+            .pathActionAreEnabled();
         assertThat(comp).hasPath();
 
         Path path = comp.getActivePath();
@@ -314,33 +340,6 @@ class PathToolsTest {
             .isClosed()
             .isFinished()
             .numAnchorsIs(3);
-
-        // undo everything
-        undo("Close Subpath");
-        undo("Add Anchor Point");
-        undo("Add Anchor Point");
-        undo("Subpath Start");
-
-        assertThat(comp).hasNoPath();
-        assertThat(Tools.PEN)
-            .pathActionAreNotEnabled();
-
-        // redo everything
-        redo("Subpath Start");
-        redo("Add Anchor Point");
-        redo("Add Anchor Point");
-        redo("Close Subpath");
-
-        assertThat(Tools.PEN).isActive().pathActionAreEnabled();
-        assertThat(comp).hasPath();
-        assertThat(path).numSubPathsIs(1);
-
-        Assertions.assertSame(subPath, path.getSubPath(0));
-        assertThat(subPath)
-            .isClosed()
-            .isFinished()
-            .numAnchorsIs(3);
-
         return subPath;
     }
 

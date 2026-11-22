@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -22,16 +22,15 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.verification.VerificationMode;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.HistoryHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.ParamTestFilter;
 import pixelitor.layers.ImageLayer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.*;
 
 @DisplayName("ParamSet tests")
 @TestMethodOrder(MethodOrderer.Random.class)
@@ -42,7 +41,7 @@ class ParamSetTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode(true);
+        UnitTestEnv.init(true);
     }
 
     @BeforeEach
@@ -60,14 +59,14 @@ class ParamSetTest {
         testedParam.setAdjustmentListener(mockAdjustmentListener);
         params.insertParam(testedParam, 3);
 
-        Composition comp = TestHelper.createRealComp("ParamSetTest", ImageLayer.class);
+        Composition comp = TestComps.createComp("ParamSetTest", ImageLayer.class);
         ImageLayer layer = (ImageLayer) comp.getLayer(0);
         params.adaptToContext(layer, true);
     }
 
     @AfterEach
     void afterEachTest() {
-        TestHelper.verifyAndClearHistory();
+        HistoryHelper.verifyAndClearHistory();
     }
 
     @Test

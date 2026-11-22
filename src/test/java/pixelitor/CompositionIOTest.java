@@ -30,8 +30,9 @@ import pixelitor.layers.*;
 
 import java.io.File;
 import java.io.IOException;
+import java.net.URISyntaxException;
 import java.net.URL;
-import java.util.concurrent.CompletableFuture;
+import java.time.Duration;
 import java.util.function.Consumer;
 import java.util.stream.Stream;
 
@@ -44,9 +45,11 @@ class CompositionIOTest {
     private static final int EXPECTED_CANVAS_WIDTH = 10;
     private static final int EXPECTED_CANVAS_HEIGHT = 10;
 
+    private static final Duration LOAD_TIMEOUT = Duration.ofSeconds(10);
+
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @ParameterizedTest(name = "read {0}")
@@ -74,13 +77,13 @@ class CompositionIOTest {
                     .hasMask()
                     .maskIsLinked()
                     .maskIsEnabled()),
-            Arguments.of("pxc_w_text_layer.pxc", (Consumer<Layer>) secondLayer -> {
-                assert secondLayer instanceof TextLayer;
-                assertThat((TextLayer) secondLayer)
-                    .textIs("T")
-                    .hasNumEffects(4)
-                    .hasNoMask();
-            }),
+            Arguments.of("pxc_w_text_layer.pxc", (Consumer<Layer>) secondLayer ->
+                assertThat(secondLayer)
+                    .isInstanceOfSatisfying(TextLayer.class, textLayer ->
+                        assertThat(textLayer)
+                            .textIs("T")
+                            .hasNumEffects(4)
+                            .hasNoMask())),
             Arguments.of("pxc_w_adj_layer.pxc", (Consumer<Layer>) secondLayer ->
                 assertThat(secondLayer)
                     .isInstanceOf(AdjustmentLayer.class)
@@ -106,11 +109,10 @@ class CompositionIOTest {
     @DisplayName("read/write complete PXC")
     void readPXCWithAllFeatures() {
         File inputFile = getTestResourceFile("pxc_all_features.pxc");
+        var comp = loadComp(inputFile);
 
-        var loadFuture = FileIO.loadCompAsync(inputFile);
-        var comp = loadFuture.join();
         assertThat(comp)
-            .numLayersIs(6)
+            .hasNumLayers(6)
             .typeOfLayerNIs(0, ImageLayer.class)
             .typeOfLayerNIs(1, TextLayer.class)
             .typeOfLayerNIs(2, GradientFillLayer.class)
@@ -121,8 +123,6 @@ class CompositionIOTest {
             .hasGuides()
             .hasPath()
             .invariantsAreOK();
-
-        checkFutureCompletedOK(loadFuture);
     }
 
     @Test
@@ -146,11 +146,10 @@ class CompositionIOTest {
 
     private static void checkSingleLayerImageRead(String fileName) {
         File inputFile = getTestResourceFile(fileName);
-        var loadFuture = FileIO.loadCompAsync(inputFile);
-        var comp = loadFuture.join();
+        var comp = loadComp(inputFile);
 
         assertThat(comp)
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .canvasSizeIs(EXPECTED_CANVAS_WIDTH, EXPECTED_CANVAS_HEIGHT)
             .invariantsAreOK();
 
@@ -159,19 +158,15 @@ class CompositionIOTest {
             .hasBlendingMode(BlendingMode.NORMAL)
             .isOpaque()
             .hasNoMask();
-
-        checkFutureCompletedOK(loadFuture);
     }
 
     private static Composition checkMultiLayerRead(File f, Consumer<Layer> secondLayerValidator) {
-        var loadFuture = FileIO.loadCompAsync(f);
+        var comp = loadComp(f);
 
-        var comp = loadFuture.join();
         assertThat(comp)
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .canvasSizeIs(EXPECTED_CANVAS_WIDTH, EXPECTED_CANVAS_HEIGHT)
             .invariantsAreOK();
-        checkFutureCompletedOK(loadFuture);
 
         Layer bottomLayer = comp.getLayer(0);
         assertThat(bottomLayer)
@@ -185,18 +180,21 @@ class CompositionIOTest {
         return comp;
     }
 
-    private static void checkFutureCompletedOK(CompletableFuture<Composition> cf) {
-        assertThat(cf)
-            .isDone()
-            .isNotCancelled()
-            .isNotCompletedExceptionally();
-    }
-
     private static File getTestResourceFile(String fileName) {
         URL resource = CompositionIOTest.class.getClassLoader().getResource(fileName);
         if (resource == null) {
             throw new IllegalArgumentException("Test resource not found: " + fileName);
         }
-        return new File(resource.getFile());
+        try {
+            return new File(resource.toURI());
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid URI for test resource: " + fileName, e);
+        }
+    }
+
+    private static Composition loadComp(File file) {
+        var loadFuture = FileIO.loadCompAsync(file);
+        assertThat(loadFuture).succeedsWithin(LOAD_TIMEOUT);
+        return loadFuture.resultNow();
     }
 }

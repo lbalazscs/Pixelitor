@@ -17,17 +17,15 @@
 
 package pixelitor.guitest;
 
-import org.assertj.core.util.DoubleComparator;
-import org.assertj.swing.data.Index;
 import org.assertj.swing.edt.FailOnThreadViolationRepaintManager;
+import org.assertj.swing.exception.WaitTimedOutError;
 import org.assertj.swing.fixture.DialogFixture;
 import org.assertj.swing.fixture.FrameFixture;
 import pixelitor.Composition;
 import pixelitor.Features;
 import pixelitor.filters.Starburst;
 import pixelitor.filters.lookup.ColorBalance;
-import pixelitor.gui.ImageArea;
-import pixelitor.gui.TabsUI;
+import pixelitor.gui.utils.BoxAlignment;
 import pixelitor.guitest.AppRunner.ExpectConfirmation;
 import pixelitor.history.HistoryChecker;
 import pixelitor.layers.*;
@@ -38,18 +36,18 @@ import pixelitor.tools.shapes.StrokeType;
 import pixelitor.utils.Utils;
 
 import java.awt.Color;
+import java.awt.Dimension;
 import java.io.File;
+import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
 
 import static java.awt.event.KeyEvent.*;
-import static java.util.concurrent.TimeUnit.MILLISECONDS;
-import static java.util.concurrent.TimeUnit.SECONDS;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
-import static pixelitor.guitest.AppRunner.clickPopupMenu;
 import static pixelitor.guitest.GUITestUtils.findButtonByText;
+import static pixelitor.guitest.GUITestUtils.waitUntil;
 import static pixelitor.layers.MaskViewMode.*;
 import static pixelitor.selection.SelectionModifyType.EXPAND;
 import static pixelitor.tools.DragToolState.IDLE;
@@ -61,84 +59,55 @@ import static pixelitor.tools.shapes.ShapeType.*;
 import static pixelitor.tools.shapes.TwoPointPaintType.*;
 
 /**
- * A workflow test is an AssertJ-Swing regression test where an
- * image is created from scratch using a longer workflow, and then
- * it is visually compared to a reference image saved earlier.
- * It's not a unit test.
+ * A workflow test is an AssertJ-Swing regression test that builds images
+ * from scratch using longer workflows, checking the undo/redo of every
+ * step along the way. At the end of a workflow, the matching reference
+ * image (saved earlier) is opened in a new tab, so that the result can
+ * be compared with it visually. It's not a unit test.
+ * <p>
+ * Every workflow can also be run inside nested layer groups,
+ * see {@link GroupSetting}.
  * <p>
  * AssertJ-Swing requires using the following VM option:
  * --add-opens java.base/java.util=ALL-UNNAMED
+ * <p>
+ * Arguments: &lt;referenceImagesDir&gt; &lt;testNr|all&gt; &lt;groupSetting|all&gt;
  */
 public class WorkflowTest {
-    private final AppRunner app;
-    private final Mouse mouse;
-    private final FrameFixture pw;
-    private final Keyboard keyboard;
-    private final HistoryChecker historyChecker;
+    public static final String TEST_FONT = "Aharoni";
+    public static final String DEFAULT_TEXT = "Pixelitor";
 
     private static final int INITIAL_WIDTH = 700;
     private static final int INITIAL_HEIGHT = 500;
     private static final int EXTRA_HEIGHT = 20;
     private static final int EXTRA_WIDTH = 50;
 
-    private static File referenceImagesDir;
+    private final AppRunner app;
+    private final Mouse mouse;
+    private final FrameFixture pw;
+    private final Keyboard keyboard;
+
+    private final File referenceImagesDir;
+
+    // each reference image is opened only once, even if
+    // the same test runs with several group settings
     private final Set<String> loadedRefImages = new HashSet<>();
 
     /**
-     * Enables running all tests within a layer group.
+     * Enables running all tests within one or more nested layer groups.
+     * <p>
+     * The name suffix has one letter per group, from the innermost to the
+     * outermost one: "P" is a pass-through group (the default blending mode
+     * of groups), "I" is an isolated group (blending mode set to NORMAL).
      */
     enum GroupSetting {
-        NO_GROUP("") {
-            @Override
-            public void configure(AppRunner app) {
-                // do nothing
-            }
-        }, PASS_THROUGH("P") {
-            @Override
-            public void configure(AppRunner app) {
-                app.convertVisibleToGroup();
-                app.activateLayer("layer 1");
-            }
-        }, ISOLATED("I") {
-            @Override
-            public void configure(AppRunner app) {
-                app.convertVisibleToGroup();
-                app.changeLayerBlendingMode(BlendingMode.NORMAL);
-                app.activateLayer("layer 1");
-            }
-        }, DOUBLE_PP("PP") { // two nested pass-through groups
-            @Override
-            public void configure(AppRunner app) {
-                app.convertVisibleToGroup();
-                app.convertVisibleToGroup();
-                app.activateLayer("layer 1");
-            }
-        }, DOUBLE_II("II") { // two nested isolated groups
-            @Override
-            public void configure(AppRunner app) {
-                app.convertVisibleToGroup();
-                app.changeLayerBlendingMode(BlendingMode.NORMAL);
-                app.convertVisibleToGroup();
-                app.changeLayerBlendingMode(BlendingMode.NORMAL);
-                app.activateLayer("layer 1");
-            }
-        }, DOUBLE_PI("PI") { // inner pass-through, outer isolated
-            @Override
-            public void configure(AppRunner app) {
-                app.convertVisibleToGroup();
-                app.convertVisibleToGroup();
-                app.changeLayerBlendingMode(BlendingMode.NORMAL);
-                app.activateLayer("layer 1");
-            }
-        }, DOUBLE_IP("IP") { // inner isolated, outer pass-through
-            @Override
-            public void configure(AppRunner app) {
-                app.convertVisibleToGroup();
-                app.changeLayerBlendingMode(BlendingMode.NORMAL);
-                app.convertVisibleToGroup();
-                app.activateLayer("layer 1");
-            }
-        };
+        NO_GROUP(""),
+        PASS_THROUGH("P"),
+        ISOLATED("I"),
+        DOUBLE_PP("PP"),
+        DOUBLE_II("II"),
+        DOUBLE_PI("PI"), // inner pass-through, outer isolated
+        DOUBLE_IP("IP"); // inner isolated, outer pass-through
 
         private final String nameSuffix;
 
@@ -146,58 +115,70 @@ public class WorkflowTest {
             this.nameSuffix = nameSuffix;
         }
 
-        public abstract void configure(AppRunner app);
+        public void configure(AppRunner app) {
+            if (nameSuffix.isEmpty()) {
+                return;
+            }
+            for (char groupKind : nameSuffix.toCharArray()) {
+                // the newly created group becomes the active layer
+                app.convertVisibleToGroup();
+                if (groupKind == 'I') {
+                    app.changeLayerBlendingMode(BlendingMode.NORMAL);
+                }
+            }
+            // go back to the original layer, which is now inside the group(s)
+            app.activateLayer("layer 1");
+        }
 
         public String getNameSuffix() {
             return nameSuffix;
         }
     }
 
-    private WorkflowTest(String groupNr) {
-        boolean experimentalWasEnabled = EDT.call(() -> Features.enableExperimental);
-        // enable it before building the menus so that shortcuts work
-        EDT.run(() -> Features.enableExperimental = true);
-
-        historyChecker = new HistoryChecker();
-        app = new AppRunner(historyChecker, WorkflowTest::log, null, null);
+    private WorkflowTest(File referenceImagesDir) {
+        this.referenceImagesDir = referenceImagesDir;
+        app = new AppRunner(new HistoryChecker(), WorkflowTest::log);
         mouse = app.getMouse();
         pw = app.getPW();
         keyboard = app.getKeyboard();
-//        app.runSlowly();
 
-        List<GroupSetting> groupSettings = List.of(
-            GroupSetting.NO_GROUP
-//            GroupSetting.PASS_THROUGH,
-//            GroupSetting.ISOLATED,
-//            GroupSetting.DOUBLE_PP,
-//            GroupSetting.DOUBLE_II,
-//            GroupSetting.DOUBLE_PI,
-//            GroupSetting.DOUBLE_IP
-        );
+        app.configureRobotDelay();
+    }
 
-        List<Consumer<GroupSetting>> tests = switch (groupNr) {
-            case "all" -> List.of(this::wfTest1, this::wfTest2, this::wfTest3, this::wfTest4, this::wfTest5);
-            case "1" -> List.of(this::wfTest1);
-            case "2" -> List.of(this::wfTest2);
-            case "3" -> List.of(this::wfTest3);
-            case "4" -> List.of(this::wfTest4);
-            case "5" -> List.of(this::wfTest5);
-            default -> throw new IllegalArgumentException("groupNr = " + groupNr);
-        };
+    private void run(String testsArg, String groupSettingsArg) {
+        List<GroupSetting> groupSettings = parseGroupSettings(groupSettingsArg);
+        List<Consumer<GroupSetting>> tests = parseTests(testsArg);
 
-        groupSettings.forEach(groupSetting ->
-            tests.forEach(test ->
-                test.accept(groupSetting)));
-
-        // restore initial state if necessary
-        if (!experimentalWasEnabled) {
-            EDT.run(() -> Features.enableExperimental = false);
-        }
+        // run the tests in each group setting
+        app.runTests(() ->
+            groupSettings.forEach(groupSetting ->
+                tests.forEach(test ->
+                    test.accept(groupSetting))));
 
         // ensure that manual testing can continue without undoing/redoing
         app.removeHistoryChecker();
+    }
 
-        log("WorkflowTest: finished at " + AppRunner.getCurrentTimeHM());
+    private List<Consumer<GroupSetting>> parseTests(String arg) {
+        List<Consumer<GroupSetting>> allTests = List.of(
+            this::wfTest1, this::wfTest2, this::wfTest3,
+            this::wfTest4, this::wfTest5, this::wfTest6);
+
+        if ("all".equalsIgnoreCase(arg)) {
+            return allTests;
+        }
+        int testNr = Integer.parseInt(arg);
+        if (testNr < 1 || testNr > allTests.size()) {
+            throw new IllegalArgumentException("Invalid test number: " + arg);
+        }
+        return List.of(allTests.get(testNr - 1));
+    }
+
+    private static List<GroupSetting> parseGroupSettings(String arg) {
+        if ("all".equalsIgnoreCase(arg)) {
+            return Arrays.asList(GroupSetting.values());
+        }
+        return List.of(GroupSetting.valueOf(arg));
     }
 
     private void wfTest1(GroupSetting groupSetting) {
@@ -210,10 +191,11 @@ public class WorkflowTest {
         runFilterWithDialog("Wood");
         duplicateLayerThenUndo(ImageLayer.class);
 
-        app.addTextLayer("Wood", null, "Pixelitor");
+        app.addTextLayer("Wood", null, DEFAULT_TEXT);
         app.editTextLayer(dialog -> {
             dialog.textBox("textArea").requireText("Wood");
             dialog.slider("fontSize").slideTo(200);
+            dialog.comboBox("fontFamily").selectItem(TEST_FONT);
         });
         duplicateLayerThenUndo(TextLayer.class);
         rasterizeThenUndo(TextLayer.class);
@@ -247,21 +229,10 @@ public class WorkflowTest {
         tracePath(BrushType.SHAPE);
         flipHorizontal(true);
         clearGuides();
+        // switch away from Node tool so path handles are not drawn
         app.clickTool(Tools.BRUSH);
 
-        tearDown("wf1.png");
-    }
-
-    private static String startTest(int testNr, GroupSetting groupSetting) {
-        String msg = String.format("starting workflow test %d, groupSetting = %s...%n", testNr, groupSetting);
-        log(msg);
-
-        String compName = "wf " + testNr + groupSetting.getNameSuffix();
-        return compName;
-    }
-
-    private void ungroup() {
-        app.runMenuCommand("Ungroup");
+        finishTest("wf1.png");
     }
 
     private void wfTest2(GroupSetting groupSetting) {
@@ -273,18 +244,20 @@ public class WorkflowTest {
         runFilterWithDialog("Spider Web");
         editSpiderWebImage(compName);
 
-        app.addTextLayer("TEXT", null, "Pixelitor");
+        app.addTextLayer("TEXT", dialog ->
+                dialog.comboBox("fontFamily").selectItem(TEST_FONT),
+            DEFAULT_TEXT);
         convertLayerToSmartObject();
 
-        app.runMenuCommand("Edit Contents");
-        app.editTextLayer(dialog -> dialog.textBox("textArea")
-            .requireText("TEXT")
-            .deleteText()
-            .enterText("WARPED TEXT"));
+        editSmartObjectContents(() -> {
+            app.editTextLayer(dialog -> dialog.textBox("textArea")
+                .requireText("TEXT")
+                .deleteText()
+                .enterText("WARPED TEXT"));
 
-        app.addLayerMask();
-        app.drawGradientFromCenter(RADIAL);
-        app.closeCurrentView(ExpectConfirmation.NO); // smart object content
+            app.addLayerMask();
+            app.drawGradientFromCenter(RADIAL);
+        });
 
         runFilterWithDialog("Magnify",
             dialog -> {
@@ -295,55 +268,54 @@ public class WorkflowTest {
 
         app.runMenuCommand("Lower Layer");
         keyboard.undoRedo("Move Frosted Glass Down");
-        
+
         app.runMenuCommand("Raise Layer");
-        keyboard.undo("Move Frosted Glass Up");
-        keyboard.undo("Move Frosted Glass Down");
-        keyboard.redo("Move Frosted Glass Down");
-        keyboard.redo("Move Frosted Glass Up");
+        keyboard.undoRedo("Move Frosted Glass Down", "Move Frosted Glass Up");
 
         app.activateLayer("smart TEXT");
         duplicateLayerThenUndo(SmartObject.class);
-        Utils.sleep(1, SECONDS);
-        assert EDT.queryActiveComp(Composition::checkInvariants);
-
         rasterizeThenUndo(SmartObject.class);
 
         int catMargin = 20;
         int catSize = 100;
-        CanvasDrag firstCatBounds = CanvasDrag.diagonal(catMargin, INITIAL_HEIGHT - catMargin - catSize, catSize);
+        CanvasDrag firstCatBounds = CanvasDrag.diagonal(
+            catMargin, INITIAL_HEIGHT - catMargin - catSize, catSize);
 
         app.addShapesLayer(CAT, firstCatBounds);
         duplicateLayerThenUndo(ShapesLayer.class);
         rasterizeThenUndo(ShapesLayer.class);
 
-        CanvasDrag secondCatBounds = new CanvasDrag(INITIAL_WIDTH - catMargin, INITIAL_HEIGHT - catMargin - catSize, INITIAL_WIDTH - catMargin - catSize, INITIAL_HEIGHT - catMargin);
+        CanvasDrag secondCatBounds = new CanvasDrag(
+            INITIAL_WIDTH - catMargin,
+            INITIAL_HEIGHT - catMargin - catSize,
+            INITIAL_WIDTH - catMargin - catSize,
+            INITIAL_HEIGHT - catMargin);
         app.addShapesLayer(CAT, secondCatBounds);
 
         // ensure that the first layer is selected and the box is not shown
         app.selectLayerBelow();
         app.selectLayerBelow();
 
-        // double the text
-        app.clickLayerPopup("smart TEXT", "Edit Contents");
-        app.duplicateLayer(TextLayer.class);
-        move(MOVE_LAYER_ONLY, 0, -25);
-        app.selectLayerBelow();
-        move(MOVE_LAYER_ONLY, 0, 50);
-        app.closeCurrentView(ExpectConfirmation.NO); // smart object content
+        // double the text inside the smart object
+        editSmartObjectContents("smart TEXT", () -> {
+            app.duplicateLayer(TextLayer.class);
+            move(MOVE_LAYER_ONLY, 0, -25);
+            app.selectLayerBelow();
+            move(MOVE_LAYER_ONLY, 0, 50);
+        });
 
-        tearDown("wf2.png");
+        finishTest("wf2.png");
     }
 
     private void editSpiderWebImage(String compName) {
         app.runMenuCommand("Duplicate");
 
-        addTextLayer("Spider", "Top Left");
-        addTextLayer("Web", "Top Right");
+        addAlignedTextLayer("Spider", BoxAlignment.TOP_LEFT);
+        addAlignedTextLayer("Web", BoxAlignment.TOP_RIGHT);
 
         // switch back to the main tab
         pw.tabbedPane().selectTab(compName);
-        int mainTabIndex = EDT.call(() -> ((TabsUI) ImageArea.getUI()).getSelectedIndex());
+        EDT.assertActiveCompNameIs(compName);
 
         runFilterWithDialog("Clouds");
         app.addEmptyImageLayer(false);
@@ -367,7 +339,7 @@ public class WorkflowTest {
         app.closeCurrentView(ExpectConfirmation.YES);
 
         // now the main tab should be the active one
-        pw.tabbedPane().requireSelectedTab(Index.atIndex(mainTabIndex));
+        EDT.assertActiveCompNameIs(compName);
 
         app.addColorFillLayer(Color.BLUE);
         app.changeLayerBlendingMode(BlendingMode.HUE);
@@ -387,37 +359,30 @@ public class WorkflowTest {
 
         runFilterWithDialog("Spirograph");
 
-        app.addTextLayer("Cutout",
-            dialog -> dialog.slider("fontSize").slideTo(200), "Pixelitor");
+        app.addTextLayer("Cutout", dialog -> {
+            dialog.slider("fontSize").slideTo(200);
+            dialog.comboBox("fontFamily").selectItem(TEST_FONT);
+        }, DEFAULT_TEXT);
 
         convertLayerToSmartObject();
-        app.runMenuCommand("Edit Contents");
+        editSmartObjectContents(() -> {
+            // in the contents add a plasma image layer below the existing text layer
+            app.addEmptyImageLayer(false);
+            app.runMenuCommand("Lower Layer");
+            keyboard.undoRedo("Lower Layer");
+            runFilterWithDialog("Plasma");
 
-        // in the contents add a plasma image layer
-        // below the existing text layer
-        app.addEmptyImageLayer(false);
-        app.runMenuCommand("Lower Layer");
-        keyboard.undoRedo("Lower Layer");
-        runFilterWithDialog("Plasma");
+            // select the text layer and set its blending mode to erase
+            app.selectLayerAbove();
+            app.changeLayerBlendingMode(BlendingMode.ERASE);
 
-        // select the text layer
-        app.selectLayerAbove();
+            app.addAdjustmentLayer(ColorBalance.NAME, dialog ->
+                dialog.slider("Cyan-Red").slideTo(50));
 
-        // set the text layer's blending mode to erase
-        app.changeLayerBlendingMode(BlendingMode.ERASE);
-
-        app.addAdjustmentLayer(ColorBalance.NAME, dialog ->
-            dialog.slider("Cyan-Red").slideTo(50));
-
-        app.addLayerMask();
-        runFilterWithDialog(Starburst.NAME, dialog ->
-            dialog.slider("Spiral").slideTo(100));
-
-//        app.addShapesLayer(ShapeType.HEART, 300, 70);
-//        app.runMenuCommand("Rasterize Shape Layer");
-//        app.changeLayerBlendingMode(BlendingMode.ERASE);
-
-        app.closeCurrentView(ExpectConfirmation.NO); // smart object content
+            app.addLayerMask();
+            runFilterWithDialog(Starburst.NAME, dialog ->
+                dialog.slider("Spiral").slideTo(100));
+        });
 
         // duplicate the whole smart object
         app.duplicateLayer(SmartObject.class);
@@ -437,11 +402,11 @@ public class WorkflowTest {
         rasterizeThenUndo(SmartObject.class);
         deleteActiveLayer(SmartObject.class);
 
-        // delete the Colorize smart object
+        // delete the Colorize smart filter
         app.findLayerIconByLayerName("Colorize").click();
         deleteActiveLayer(SmartFilter.class);
 
-        tearDown("wf3.png");
+        finishTest("wf3.png");
     }
 
     private void wfTest4(GroupSetting groupSetting) {
@@ -455,7 +420,7 @@ public class WorkflowTest {
             dialog.slider("Amount").slideTo(17);
         });
 
-        // add a layer mask with a kiwi image
+        // add a layer mask with a kiwi shape
         app.addLayerMask();
         CanvasDrag kiwiBounds = CanvasDrag.diagonal(150, 50, 400);
         app.drawShape(KIWI, FOREGROUND, NONE, kiwiBounds, true);
@@ -466,13 +431,13 @@ public class WorkflowTest {
 
         // edit the checkers pattern inside a smart object's contents
         convertLayerToSmartObject();
-        app.runMenuCommand("Edit Contents");
-        app.addGradientFillLayer(SPIRAL_CW);
-        app.changeLayerBlendingMode(BlendingMode.MULTIPLY);
-        app.closeCurrentView(ExpectConfirmation.NO); // smart object content
+        editSmartObjectContents(() -> {
+            app.addGradientFillLayer(SPIRAL_CW);
+            app.changeLayerBlendingMode(BlendingMode.MULTIPLY);
+        });
 
         // add some smart filters to the checkers kiwi image
-        keyboard.pressCtrlOne(); // go back to layer editing mode
+        keyboard.pressCtrlOne(); // go back from mask editing to layer editing mode
         runFilterWithDialog("Glass Tiles");
         runFilterWithDialog("Color Balance", dialog ->
             dialog.slider("Yellow-Blue").slideTo(-45));
@@ -482,46 +447,48 @@ public class WorkflowTest {
         duplicateLayerThenUndo(SmartObject.class);
         cloneSmartObjectThenUndo();
 
-        // add a smart object below it
+        // add a blue smart object, and move it below the checkers one
         app.addColorFillLayer(Color.BLUE);
         convertLayerToSmartObject();
 
         app.runMenuCommand("Lower Layer");
         keyboard.undoRedo("Lower Layer");
 
-        // add a smart filter to the smart object
-        runFilterWithDialog("Caustics", dialog -> {
+        // add a smart filter to the blue smart object
+        String causticsFilter = "Caustics";
+        runFilterWithDialog(causticsFilter, dialog -> {
             dialog.slider("Zoom (%)").slideTo(50);
             dialog.slider("Samples (Quality)").slideTo(10);
         });
 
         // add a layer mask with a vertical gradient to the smart filter
-        var popup = app.findLayerIconByLayerName("Caustics").showPopupMenu();
-        clickPopupMenu(popup, "Add Layer Mask");
+        app.clickLayerPopup(causticsFilter, "Add Layer Mask");
         keyboard.undoRedo("Add Layer Mask");
 
-        app.drawGradient(LINEAR, FG_TO_BG, new CanvasDrag(100, 0, 100, INITIAL_HEIGHT), Color.BLACK, Color.WHITE);
+        app.drawGradient(LINEAR, FG_TO_BG,
+            new CanvasDrag(100, 0, 100, INITIAL_HEIGHT), Color.BLACK, Color.WHITE);
 
-        app.setMaskViewModeViaRightClick("Caustics", NORMAL);
-        app.setMaskViewModeViaRightClick("Caustics", RUBYLITH);
-        app.setMaskViewModeViaRightClick("Caustics", VIEW_MASK);
-        app.setMaskViewModeViaRightClick("Caustics", EDIT_MASK);
+        // go through all mask view modes, ending with the default one
+        app.setMaskViewModeViaRightClick(causticsFilter, NORMAL);
+        app.setMaskViewModeViaRightClick(causticsFilter, RUBYLITH);
+        app.setMaskViewModeViaRightClick(causticsFilter, VIEW_MASK);
+        app.setMaskViewModeViaRightClick(causticsFilter, EDIT_MASK);
 
-        app.deleteMaskViaRightClick("Caustics", true);
-        app.disableMaskViaRightClick("Caustics");
-        app.enableMaskViaRightClick("Caustics");
+        // delete the mask (and undo the deletion), then disable and enable it
+        app.deleteMaskViaRightClick(causticsFilter, true);
+        app.disableMaskViaRightClick(causticsFilter);
+        app.enableMaskViaRightClick(causticsFilter);
 
         app.changeLayerBlendingMode(BlendingMode.DIFFERENCE);
 
-//        app.runMenuCommand("Raise Layer Selection");
-//        app.runMenuCommand("Delete Layer");
-
+        // each resize tests its own undo/redo; then both resizes are
+        // undone to get back to the original canvas size
         app.resize(300);
         app.resize(5);
         keyboard.undo("Resize");
         keyboard.undo("Resize");
 
-        tearDown("wf4.png");
+        finishTest("wf4.png");
     }
 
     private void wfTest5(GroupSetting groupSetting) {
@@ -531,6 +498,9 @@ public class WorkflowTest {
         groupSetting.configure(app);
 
         runFilterWithDialog("Marble");
+
+        // rotate the layer (this also tests undo/redo), then undo the
+        // rotation to restore the original orientation
         rotate90(false);
         keyboard.undo("Rotate 90° CW");
 
@@ -538,6 +508,8 @@ public class WorkflowTest {
 
         // first smart filter
         runFilterWithDialog("Crystallize");
+
+        // resize (this also tests undo/redo), then undo to restore the size
         app.resize(50);
         keyboard.undo("Resize");
 
@@ -559,12 +531,63 @@ public class WorkflowTest {
 
         app.addEmptyImageLayer(false);
 
-        tearDown("wf5.png");
+        finishTest("wf5.png");
     }
 
-    private void addTextLayer(String text, String alignment) {
-        app.addTextLayer(text, dialog ->
-            dialog.comboBox("alignmentCB").selectItem(alignment), "Pixelitor");
+    private void wfTest6(GroupSetting groupSetting) {
+        String compName = startTest(6, groupSetting);
+        app.createNewImage(INITIAL_WIDTH, INITIAL_HEIGHT, compName);
+
+        app.addTextLayer("Test 6", dialog -> {
+            // configure the color of the text layer
+            dialog.panel("Color").click();
+            DialogFixture colorChooser = app.findDialogByTitle("Color");
+            // set the green and blue channels to 0 to get a pure red color
+            colorChooser.spinner("Green:").enterTextAndCommit("0");
+            colorChooser.spinner("Blue:").enterTextAndCommit("0");
+            // accept the color chooser dialog
+            colorChooser.button("ok").click();
+
+            // set the font family and size
+            dialog.comboBox("fontFamily").selectItem(TEST_FONT);
+            dialog.slider("fontSize").slideTo(240);
+            // enable the drop shadow effect
+            dialog.checkBox("Drop Shadow").check();
+        }, DEFAULT_TEXT);
+
+        groupSetting.configure(app);
+        finishTest("wf6.png");
+    }
+
+    private static String startTest(int testNr, GroupSetting groupSetting) {
+        log(String.format("starting workflow test %d, groupSetting = %s...%n", testNr, groupSetting));
+        return "wf " + testNr + groupSetting.getNameSuffix();
+    }
+
+    private void editSmartObjectContents(Runnable actions) {
+        editSmartObjectContents(() -> app.runMenuCommand("Edit Contents"), actions);
+    }
+
+    private void editSmartObjectContents(String layerName, Runnable actions) {
+        editSmartObjectContents(() -> app.clickLayerPopup(layerName, "Edit Contents"), actions);
+    }
+
+    private void editSmartObjectContents(Runnable openContentsAction, Runnable actions) {
+        int viewsBefore = EDT.getNumViews();
+        openContentsAction.run();
+        EDT.assertNumViewsIs(viewsBefore + 1);
+
+        actions.run();
+
+        app.closeCurrentView(ExpectConfirmation.NO);
+        EDT.assertNumViewsIs(viewsBefore);
+    }
+
+    private void addAlignedTextLayer(String text, BoxAlignment alignment) {
+        app.addTextLayer(text, dialog -> {
+            dialog.comboBox("alignmentCB").selectItem(alignment.toString());
+            dialog.comboBox("fontFamily").selectItem(TEST_FONT);
+        }, DEFAULT_TEXT);
     }
 
     private void addHorGuide() {
@@ -573,10 +596,10 @@ public class WorkflowTest {
         dialog.slider("Percent").slideTo(60);
         dialog.button("ok").click();
         dialog.requireNotVisible();
-        assertThat(EDT.getActiveGuides().getHorizontals())
-            .usingComparatorForType(new DoubleComparator(0.001), Double.class)
-            .containsExactly(0.6);
-        assertThat(EDT.getActiveGuides().getVerticals()).isEmpty();
+
+        assertThat(EDT.getActiveGuides())
+            .hasHorizontals(0.6)
+            .hasNoVerticals();
 
         keyboard.undoRedo("Create Guides");
     }
@@ -585,31 +608,36 @@ public class WorkflowTest {
         runFilterWithDialog(filterName, null);
     }
 
+    /**
+     * Runs the filter through its dialog, then tests the undo/redo of the
+     * resulting history edit.
+     */
     private void runFilterWithDialog(String filterName, Consumer<DialogFixture> customizer) {
-        app.runFilterWithDialog(filterName, FilterOptions.NONE, false, customizer);
+        app.runFilterWithDialog(filterName, customizer);
 
-        boolean activeIsSmart = EDT.queryActiveLayer(layer ->
-            (layer instanceof SmartObject) || (layer instanceof SmartFilter));
-        boolean editingMask = EDT.activeLayerIsEditingMask();
-        boolean smartFilter = activeIsSmart && !editingMask;
+        // filters run on smart objects (or smart filters) are added as smart
+        // filters, unless a layer mask is being edited
+        boolean addsSmartFilter = EDT.queryActiveLayer(layer ->
+            (layer instanceof SmartObject || layer instanceof SmartFilter)
+                && !layer.isEditingMask());
 
-        String expectedEditName = smartFilter ? "Add Smart " + filterName : filterName;
+        String expectedEditName = addsSmartFilter ? "Add Smart " + filterName : filterName;
         keyboard.undoRedo(expectedEditName);
     }
 
     private void duplicateLayerThenUndo(Class<? extends Layer> expectedLayerType) {
         int numLayers = EDT.getNumLayersInActiveHolder();
 
+        // duplicates the layer, then tests the undo and redo of the duplication
         app.duplicateLayer(expectedLayerType);
+        EDT.assertActiveCompInvariants();
 
-        EDT.assertNumLayersInActiveHolderIs(numLayers + 1);
-        assert EDT.queryActiveComp(Composition::checkInvariants);
-
+        // leave the composition as it was before the duplication
         keyboard.undo("Duplicate Layer");
 
         EDT.assertNumLayersInActiveHolderIs(numLayers);
         EDT.assertActiveLayerTypeIs(expectedLayerType);
-        assert EDT.queryActiveComp(Composition::checkInvariants);
+        EDT.assertActiveCompInvariants();
     }
 
     private void cloneSmartObjectThenUndo() {
@@ -630,20 +658,23 @@ public class WorkflowTest {
     private void rasterizeThenUndo(Class<? extends Layer> expectedLayerType) {
         int numLayers = EDT.getNumLayersInActiveHolder();
         EDT.assertActiveLayerTypeIs(expectedLayerType);
-        Layer layer = EDT.getActiveLayer();
+        String layerTypeString = EDT.queryActiveLayer(Layer::getTypeString);
 
-        app.runMenuCommand("Rasterize " + layer.getTypeString());
-        Utils.sleep(1, SECONDS);
+        // the menu command and the history edit have the same name
+        String name = "Rasterize " + layerTypeString;
+        app.runMenuCommand(name);
+        waitUntil("layer is rasterized to ImageLayer", 5,
+            () -> EDT.isActiveLayerType(ImageLayer.class));
 
         EDT.assertNumLayersInActiveHolderIs(numLayers);
         EDT.assertActiveLayerTypeIs(ImageLayer.class);
-        assert EDT.queryActiveComp(Composition::checkInvariants);
+        EDT.assertActiveCompInvariants();
 
-        keyboard.undoRedoUndo("Rasterize " + layer.getTypeString());
+        keyboard.undoRedoUndo(name);
 
         EDT.assertActiveLayerTypeIs(expectedLayerType);
         EDT.assertNumLayersInActiveHolderIs(numLayers);
-        assert EDT.queryActiveComp(Composition::checkInvariants);
+        EDT.assertActiveCompInvariants();
     }
 
     private void selectionFromText() {
@@ -652,53 +683,75 @@ public class WorkflowTest {
         app.runMenuCommand("Selection from Text");
         EDT.requireSelection();
 
-        keyboard.undo("Create Selection");
-        EDT.requireNoSelection();
-
-        keyboard.redo("Create Selection");
-        EDT.requireSelection();
+        keyboard.undoRedo("Create Selection", EDT::requireNoSelection, EDT::requireSelection);
     }
 
     private void deleteActiveLayer(Class<? extends Layer> expectedLayerType) {
-        String expectedEditName = "Delete " + EDT.queryActiveComp(comp -> comp.getActiveLayer().getName());
         EDT.assertActiveLayerTypeIs(expectedLayerType);
+        String expectedEditName = "Delete " + EDT.queryActiveLayer(Layer::getName);
 
         // save a reference, because after deleting the
         // last child, it would stop being the active holder
         LayerHolder holder = EDT.queryActiveComp(Composition::getActiveHolder);
-
         int numLayers = EDT.call(holder::getNumLayers);
 
         pw.button("deleteLayer").click();
-        assert EDT.call(holder::getNumLayers) == numLayers - 1;
+        assertNumLayers(holder, numLayers - 1);
 
-        keyboard.undo(expectedEditName);
-        assert EDT.call(holder::getNumLayers) == numLayers;
+        keyboard.undoRedo(expectedEditName,
+            () -> assertNumLayers(holder, numLayers),
+            () -> assertNumLayers(holder, numLayers - 1));
+    }
 
-        keyboard.redo(expectedEditName);
-        assert EDT.call(holder::getNumLayers) == numLayers - 1;
+    private static void assertNumLayers(LayerHolder holder, int expected) {
+        assertThat(EDT.call(holder::getNumLayers)).isEqualTo(expected);
     }
 
     private void rotate90(boolean entireComp) {
-        String commandName = entireComp ? "comp_rot_90" : "layer_rot_90";
-        app.runMenuCommandByName(commandName);
-        keyboard.undoRedo("Rotate 90° CW");
+        rotate(entireComp, "rot_90", "Rotate 90° CW");
     }
 
     private void rotate270(boolean entireComp) {
-        String commandName = entireComp ? "comp_rot_270" : "layer_rot_270";
-        app.runMenuCommandByName(commandName);
-        keyboard.undoRedo("Rotate 90° CCW");
+        rotate(entireComp, "rot_270", "Rotate 90° CCW");
+    }
+
+    /**
+     * Rotates the whole composition or only the active layer using the menu item
+     * named comp_{commandSuffix} or layer_{commandSuffix}, and tests undo/redo.
+     */
+    private void rotate(boolean entireComp, String commandSuffix, String editName) {
+        Dimension before = EDT.getActiveCanvasSize();
+        Dimension rotated = new Dimension(before.height, before.width);
+
+        String prefix = entireComp ? "comp" : "layer";
+        app.runMenuCommandByName(prefix + "_" + commandSuffix);
+
+        if (entireComp) {
+            // a quarter turn swaps the canvas dimensions
+            EDT.assertCanvasSizeIs(rotated);
+            keyboard.undoRedo(editName,
+                () -> EDT.assertCanvasSizeIs(before),
+                () -> EDT.assertCanvasSizeIs(rotated));
+        } else {
+            keyboard.undoRedo(editName);
+        }
     }
 
     private void invertSelection() {
+        EDT.requireSelection();
         app.runMenuCommand("Invert");
+        EDT.requireSelection();
         keyboard.undoRedo("Invert");
+        EDT.requireSelection();
     }
 
     private void deselect() {
+        EDT.requireSelection();
+
         app.runMenuCommand("Deselect");
-        keyboard.undoRedo("Deselect");
+        EDT.requireNoSelection();
+
+        keyboard.undoRedo("Deselect", EDT::requireSelection, EDT::requireNoSelection);
     }
 
     private void drawTransparentZigzagRectangle() {
@@ -734,16 +787,32 @@ public class WorkflowTest {
     }
 
     private void enlargeCanvas() {
+        Dimension before = EDT.getActiveCanvasSize();
+        Dimension enlarged = new Dimension(
+            before.width + 2 * EXTRA_WIDTH,
+            before.height + 2 * EXTRA_HEIGHT);
+
         app.enlargeCanvas(EXTRA_HEIGHT, EXTRA_WIDTH, EXTRA_HEIGHT, EXTRA_WIDTH);
-        keyboard.undoRedo("Enlarge Canvas");
+        EDT.assertCanvasSizeIs(enlarged);
+
+        keyboard.undoRedo("Enlarge Canvas",
+            () -> EDT.assertCanvasSizeIs(before),
+            () -> EDT.assertCanvasSizeIs(enlarged));
     }
 
+    /**
+     * Renders the Caustics filter by finding it with the "Find Filter"
+     * dialog (opened with F3) instead of using the menu.
+     */
     private void renderCaustics() {
         pw.pressKey(VK_F3);
 
         var searchDialog = app.findDialogByTitle("Find Filter");
+        // the key must be released on the dialog that took the focus,
+        // otherwise AssertJ-Swing throws an ActionFailedException
         searchDialog.releaseKey(VK_F3);
 
+        // typing narrows the list of filters, DOWN moves the focus into the list
         searchDialog.textBox()
             .requireEmpty()
             .enterText("caus")
@@ -754,12 +823,20 @@ public class WorkflowTest {
             .releaseKey(VK_DOWN)
             .pressKey(VK_ENTER);
 
-//        if (ComponentVisibleQuery.isVisible(searchDialog.target())) {
-//            searchDialog.button("ok").click();
-//        }
+        try {
+            waitUntil("dialog not visible", 5, () ->
+                !searchDialog.target().isVisible());
+        } catch (WaitTimedOutError e) {
+            // it seems that on Linux the Enter press above is sometimes lost
+            searchDialog.button("ok").click();
+        }
+
         searchDialog.requireNotVisible();
 
         var filterDialog = app.findFilterDialog();
+        waitUntil("dialog visible", 5, () ->
+            filterDialog.target().isVisible());
+
         filterDialog.releaseKey(VK_ENTER);
         filterDialog.button("ok").click();
         filterDialog.requireNotVisible();
@@ -786,8 +863,7 @@ public class WorkflowTest {
 
         int canvasWidth = INITIAL_WIDTH + 2 * EXTRA_WIDTH;
         int canvasHeight = INITIAL_HEIGHT + 2 * EXTRA_HEIGHT;
-        assertThat(EDT.queryActiveComp(Composition::getCanvasWidth)).isEqualTo(canvasWidth);
-        assertThat(EDT.queryActiveComp(Composition::getCanvasHeight)).isEqualTo(canvasHeight);
+        EDT.assertCanvasSizeIs(canvasWidth, canvasHeight);
 
         mouse.updateCanvasBounds();
         int margin = 100;
@@ -807,8 +883,9 @@ public class WorkflowTest {
         pw.button("toPathButton")
             .requireEnabled()
             .click();
-        Utils.sleep(200, MILLISECONDS);
-        EDT.assertActiveToolIs(Tools.NODE);
+
+        // the conversion switches to the Node tool
+        waitUntil("active tool is NODE", 2, () -> EDT.isActiveTool(Tools.NODE));
 
         keyboard.undoRedo("Convert Selection to Path");
     }
@@ -870,21 +947,22 @@ public class WorkflowTest {
     private void convertLayerToSmartObject() {
         app.runMenuCommand("Convert Layer to Smart Object");
         keyboard.undoRedo("Convert to Smart Object");
-        duplicateLayerThenUndo(SmartObject.class);
     }
 
-    private void tearDown(String refImgFileName) {
-        historyChecker.verifyAndClear();
+    private void finishTest(String refImgFileName) {
+        EDT.assertActiveCompInvariants();
+        EDT.assertNoModalDialogs();
+        keyboard.assertModifiersReleased();
+        app.verifyAndClearHistory();
 
         loadReferenceImage(refImgFileName);
     }
 
     private void loadReferenceImage(String fileName) {
-        if (loadedRefImages.contains(fileName)) {
-            return;
+        if (!loadedRefImages.add(fileName)) {
+            return; // already opened by an earlier group setting
         }
         app.openFileWithDialog("Open...", referenceImagesDir, fileName);
-        loadedRefImages.add(fileName);
     }
 
     private static void log(String msg) {
@@ -892,14 +970,33 @@ public class WorkflowTest {
     }
 
     static void main(String[] args) {
+        if (args.length != 3) {
+            throw new IllegalArgumentException(
+                "Usage: WorkflowTest <referenceImagesDir> <testNr|all> <groupSetting|all>");
+        }
+        File referenceImagesDir = new File(args[0]);
+        if (!referenceImagesDir.isDirectory()) {
+            throw new IllegalArgumentException("Not a directory: " + referenceImagesDir);
+        }
+        String testsArg = args[1];
+        String groupSettingsArg = args[2];
+
         System.out.println("WorkflowTest: started at " + AppRunner.getCurrentTimeHM());
         Utils.ensureAssertionsEnabled();
         FailOnThreadViolationRepaintManager.install();
 
-        assert args.length == 2;
-        referenceImagesDir = new File(args[0]);
-        assert referenceImagesDir.exists();
+        boolean experimentalWasEnabled = EDT.call(() -> Features.enableExperimental);
+        // enable it before building the menus so that shortcuts work
+        EDT.run(() -> Features.enableExperimental = true);
 
-        new WorkflowTest(args[1]);
+        try {
+            new WorkflowTest(referenceImagesDir).run(testsArg, groupSettingsArg);
+        } finally {
+            if (!experimentalWasEnabled) {
+                EDT.run(() -> Features.enableExperimental = false);
+            }
+        }
+
+        log("WorkflowTest: finished at " + AppRunner.getCurrentTimeHM());
     }
 }

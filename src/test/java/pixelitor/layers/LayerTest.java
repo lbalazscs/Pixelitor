@@ -22,9 +22,7 @@ import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import pixelitor.Composition;
-import pixelitor.CopyOptions;
-import pixelitor.TestHelper;
+import pixelitor.*;
 import pixelitor.history.History;
 import pixelitor.history.LayerOpacityEdit;
 import pixelitor.history.PixelitorEdit;
@@ -37,10 +35,12 @@ import java.awt.Rectangle;
 import java.util.List;
 import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static pixelitor.TestHelper.createEmptyImageLayer;
+import static org.junit.jupiter.api.Assertions.*;
+import static pixelitor.HistoryHelper.assertHistoryEditsAre;
+import static pixelitor.HistoryHelper.verifyUndoRedo;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
 import static pixelitor.layers.BlendingMode.*;
+import static pixelitor.layers.TestLayers.createEmptyImageLayer;
 
 /**
  * Tests the functionality common to all Layer subclasses.
@@ -63,7 +63,7 @@ class LayerTest {
     private IconUpdateChecker iconChecker;
 
     static Stream<Arguments> instancesToTest() {
-        return TestHelper.combinations(List.of(
+        return TestUtils.combinations(List.of(
             ImageLayer.class,
             TextLayer.class,
             ShapesLayer.class,
@@ -78,13 +78,13 @@ class LayerTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode(true);
+        UnitTestEnv.init(true);
     }
 
     @BeforeEach
     void beforeEachTest() {
-        comp = TestHelper.createEmptyComp("LayerTest");
-        layer = TestHelper.createLayer(layerClass, comp);
+        comp = TestComps.createEmptyComp("LayerTest");
+        layer = TestLayers.createLayer(layerClass, comp);
 
         // Add the layer to the new composition.
         // For smart filters, their owning smart object will be added.
@@ -99,9 +99,10 @@ class LayerTest {
         comp.setActiveLayer(layer, false, null);
 
         assertThat(comp)
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .activeLayerIs(layer)
             .invariantsAreOK();
+        assertThat(layer).hasName(TestLayers.DEFAULT_LAYER_NAME);
 
         History.clear();
     }
@@ -109,64 +110,65 @@ class LayerTest {
     @AfterEach
     void afterEachTest() {
         assertThat(comp).invariantsAreOK();
-        TestHelper.verifyAndClearHistory();
+        HistoryHelper.verifyAndClearHistory();
     }
 
     @Test
     void hidingAndShowing() {
+        String hideEditName = "Hide " + layer.getTypeString();
+        String showEditName = "Show " + layer.getTypeString();
+
         checkShown(layer);
 
         // hide the layer
         layer.setVisible(false, true, true);
-        checkHidden(layer);
+        verifyUndoRedo(hideEditName,
+            () -> checkShown(layer),
+            () -> checkHidden(layer));
 
-        String hideEditName = "Hide " + layer.getTypeString();
-        History.undo(hideEditName);
-        checkShown(layer);
-
-        History.redo(hideEditName);
-        checkHidden(layer);
+        // setting the same visibility should be a no-op
+        layer.setVisible(false, true, true);
+        assertHistoryEditsAre(hideEditName);
 
         // show hidden layer again
         layer.setVisible(true, true, true);
-        checkShown(layer);
+        verifyUndoRedo(new String[]{hideEditName, showEditName},
+            () -> checkHidden(layer),
+            () -> checkShown(layer));
 
-        String showEditName = "Show " + layer.getTypeString();
-        History.undo(showEditName);
-        checkHidden(layer);
+        // setting the same visibility should be a no-op
+        layer.setVisible(true, true, true);
+        assertHistoryEditsAre(hideEditName, showEditName);
 
-        History.redo(showEditName);
-        checkShown(layer);
-
-        // final verification
-        History.assertNumEditsIs(2);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
     void isolating() {
-        checkShown(layer);
-        checkShown(layer2);
-
         if (layer instanceof SmartFilter) {
             return; // smart filters can't be isolated
         }
+
+        checkShown(layer);
+        checkShown(layer2);
 
         layer.isolate(); // isolate the primary layer
 
         checkShown(layer);
         checkHidden(layer2); // other layers should be hidden
-        History.assertNumEditsIs(1);
+        assertHistoryEditsAre("Isolate");
 
         layer.isolate(); // toggle isolation off, this is an undo
 
         checkShown(layer);
         checkShown(layer2);
-        History.assertNumEditsIs(1);
+        assertHistoryEditsAre("Isolate");
 
         History.redo("Isolate");
         checkShown(layer);
         checkHidden(layer2);
+
+        iconChecker.verifyNoUpdates();
     }
 
     private static void checkShown(Layer layer) {
@@ -183,25 +185,61 @@ class LayerTest {
 
     @Test
     void duplicating() {
-        Layer copy1 = verifyCopy(layer, CopyOptions.duplicateLayer(), "layer 1 copy");
-        Layer copy2 = verifyCopy(copy1, CopyOptions.duplicateLayer(), "layer 1 copy 2");
-        Layer copy3 = verifyCopy(copy2, CopyOptions.duplicateLayer(), "layer 1 copy 3");
+        String origName = TestLayers.DEFAULT_LAYER_NAME;
+
+        // configure non-default properties to verify they are copied
+        layer.setVisible(false);
+        layer.setOpacity(0.5f);
+        layer.setBlendingMode(DIFFERENCE);
+        if (withMask.isTrue()) {
+            layer.setMaskEnabled(false, false);
+            layer.getMask().setLinked(false, false);
+        }
+
+        Layer copy1 = verifyCopy(layer, CopyOptions.duplicateLayer(), origName + " copy", withMask.isTrue());
+        Layer copy2 = verifyCopy(copy1, CopyOptions.duplicateLayer(), origName + " copy 2", withMask.isTrue());
+        verifyCopy(copy2, CopyOptions.duplicateLayer(), origName + " copy 3", withMask.isTrue());
 
         // in this case the name shouldn't change
-        Layer exactCopy = verifyCopy(layer, CopyOptions.fullStateBackup(), "layer 1");
+        verifyCopy(layer, CopyOptions.fullStateBackup(), origName, withMask.isTrue());
 
-        iconChecker.verifyUpdateCounts(0, 0);
+        if (withMask.isTrue()) {
+            verifyCopy(layer, CopyOptions.duplicateLayer().withoutMask(), origName + " copy", false);
+        }
+
+        if (layer.isTopLevel()) {
+            Composition otherComp = Composition.createEmpty(TestComps.WIDTH, TestComps.HEIGHT, ImageMode.RGB);
+            otherComp.setName("other");
+            otherComp.initDebugName();
+            Layer copyInOtherComp = layer.copy(CopyOptions.duplicateLayer(), otherComp);
+            assertSame(otherComp, copyInOtherComp.getComp());
+            assertSame(copyInOtherComp, otherComp.getActiveLayer());
+        }
+
+        History.assertNumEditsIs(0);
+        iconChecker.verifyUpdateCounts(0, withMask.isTrue() ? 1 : 0);
     }
 
-    private Layer verifyCopy(Layer source, CopyOptions copyOptions, String expectedName) {
+    private Layer verifyCopy(Layer source, CopyOptions copyOptions, String expectedName, boolean expectMask) {
         Layer copy = source.copy(copyOptions, comp);
+        assertNotSame(source, copy);
+        assertSame(comp, copy.getComp());
 
         copy.createUI();
         assertThat(copy)
             .hasName(expectedName)
             .isInstanceOf(layer.getClass())
-            .uiIsVisible()
-            .hasMask(withMask.isTrue());
+            .isVisible(source.isVisible())
+            .hasOpacity(source.getOpacity())
+            .hasBlendingMode(source.getBlendingMode())
+            .hasMask(expectMask);
+
+        if (expectMask) {
+            assertNotSame(source.getMask(), copy.getMask());
+            assertSame(copy, copy.getMask().getOwner());
+            assertEquals(source.isMaskEnabled(), copy.isMaskEnabled());
+            assertEquals(source.getMask().isLinked(), copy.getMask().isLinked());
+        }
 
         return copy;
     }
@@ -210,27 +248,24 @@ class LayerTest {
     void changingOpacity() {
         float oldValue = 1.0f;
         float newValue = 0.7f;
-        assertThat(layer).hasOpacity(oldValue);
+        assertThat(layer).isOpaque();
 
         // change the opacity of the layer
         layer.setOpacity(newValue, true, true);
-        assertThat(layer).hasOpacity(newValue);
 
         PixelitorEdit lastEdit = History.getLastEdit();
-        assertThat(lastEdit)
-            .isInstanceOf(LayerOpacityEdit.class)
-            .nameIs("Layer Opacity Change");
-        var opacityEdit = (LayerOpacityEdit) lastEdit;
-        assertSame(layer, opacityEdit.getLayer());
+        assertThat(lastEdit).isInstanceOf(LayerOpacityEdit.class);
+        assertSame(layer, ((LayerOpacityEdit) lastEdit).getLayer());
 
-        History.undo("Layer Opacity Change");
-        assertThat(layer).hasOpacity(oldValue);
+        verifyUndoRedo("Layer Opacity Change",
+            () -> assertThat(layer).hasOpacity(oldValue),
+            () -> assertThat(layer).hasOpacity(newValue));
 
-        History.redo("Layer Opacity Change");
-        assertThat(layer).hasOpacity(newValue);
+        // setting the same opacity should be a no-op
+        layer.setOpacity(newValue, true, true);
+        assertHistoryEditsAre("Layer Opacity Change");
 
-        History.assertNumEditsIs(1);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
@@ -241,39 +276,37 @@ class LayerTest {
         assertThat(layer).hasBlendingMode(initialMode);
 
         layer.setBlendingMode(DIFFERENCE, true, true);
-        assertThat(layer).hasBlendingMode(DIFFERENCE);
+        verifyUndoRedo("Blending Mode Change",
+            () -> assertThat(layer).hasBlendingMode(initialMode),
+            () -> assertThat(layer).hasBlendingMode(DIFFERENCE));
 
-        History.undo("Blending Mode Change");
-        assertThat(layer).hasBlendingMode(initialMode);
+        // setting the same blending mode should be a no-op
+        layer.setBlendingMode(DIFFERENCE, true, true);
+        assertHistoryEditsAre("Blending Mode Change");
 
-        History.redo("Blending Mode Change");
-        assertThat(layer).hasBlendingMode(DIFFERENCE);
-
-        History.assertNumEditsIs(1);
-        int expectedLayerIconUpdates = layerClass == LayerGroup.class
-            ? 3 : 0;
-        iconChecker.verifyUpdateCounts(expectedLayerIconUpdates, 0);
+        // LayerGroup updates its icon on the initial change, undo, and redo
+        int expectedLayerIconUpdates = layerClass == LayerGroup.class ? 3 : 0;
+        iconChecker.verifyOnlyLayerUpdated(expectedLayerIconUpdates);
     }
 
     @Test
     void renaming() {
-        String initialName = "layer 1";
+        String initialName = TestLayers.DEFAULT_LAYER_NAME;
         String newName = "newName";
         String editName = "Rename Layer to \"" + newName + "\"";
         assertThat(layer).hasName(initialName);
 
         // rename the layer
         layer.setName(newName, true);
-        checkName(newName);
+        verifyUndoRedo(editName,
+            () -> checkName(initialName),
+            () -> checkName(newName));
 
-        History.undo(editName);
-        checkName(initialName);
+        // renaming to the same name should be a no-op
+        layer.setName(newName, true);
+        assertHistoryEditsAre(editName);
 
-        History.redo(editName);
-        checkName(newName);
-
-        History.assertNumEditsIs(1);
-        iconChecker.verifyUpdateCounts(0, 0); // Renaming shouldn't affect icons
+        iconChecker.verifyNoUpdates();
     }
 
     private void checkName(String newName) {
@@ -287,10 +320,16 @@ class LayerTest {
 
         layer2.activate(); // doesn't add history
         assertThat(layer2).isActive();
+        assertThat(layer).isNotActive();
+        assertThat(comp).activeLayerIs(layer2);
+
         layer.activate();
         assertThat(layer).isActive();
+        assertThat(layer2).isNotActive();
+        assertThat(comp).activeLayerIs(layer);
+
         History.assertNumEditsIs(0);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
@@ -299,25 +338,25 @@ class LayerTest {
         assertThat(layer2).isNotActive();
 
         comp.setActiveLayer(layer2, true, "Layer Selection Change");
-        assertThat(layer2).isActive();
-        History.assertNumEditsIs(1);
+        verifyUndoRedo("Layer Selection Change",
+            () -> {
+                assertThat(layer).isActive();
+                assertThat(layer2).isNotActive();
+                assertThat(comp).activeLayerIs(layer);
+            },
+            () -> {
+                assertThat(layer2).isActive();
+                assertThat(layer).isNotActive();
+                assertThat(comp).activeLayerIs(layer2);
+            });
 
-        History.undo("Layer Selection Change");
-        assertThat(layer2).isNotActive();
-
-        History.redo("Layer Selection Change");
-        assertThat(layer2).isActive();
-
-        History.assertNumEditsIs(1);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
     void resizing() {
         Dimension origSize = comp.getCanvas().getSize();
 
-        // resizing is normally handled at the Composition level, so the
-        // canvas must be updated together with the layer between resizes
         resizeLayerAndCanvas(origSize);
         resizeLayerAndCanvas(new Dimension(30, 25));
         resizeLayerAndCanvas(new Dimension(25, 30));
@@ -326,9 +365,11 @@ class LayerTest {
         resizeLayerAndCanvas(origSize);
 
         History.assertNumEditsIs(0);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
+    // resizing is normally handled at the Composition level, so the
+    // canvas must be updated together with the layer between resizes
     private void resizeLayerAndCanvas(Dimension newSize) {
         layer.resize(newSize).join();
         comp.getCanvas().resize(newSize.width, newSize.height, comp.getView(), false);
@@ -337,18 +378,18 @@ class LayerTest {
     @Test
     void changingStackIndex() {
         Layer topLevelLayer = layer.getTopLevelLayer();
-        assertThat(comp.indexOf(topLevelLayer)).isEqualTo(0);
+        assertThat(comp).layersAre(topLevelLayer, layer2);
 
         topLevelLayer.reorderTopLevelLayer(1);
-        assertThat(comp.indexOf(topLevelLayer)).isEqualTo(1);
+        verifyUndoRedo("Layer Reordering",
+            () -> assertThat(comp).layersAre(topLevelLayer, layer2),
+            () -> assertThat(comp).layersAre(layer2, topLevelLayer));
 
-        History.undo("Layer Reordering");
-        assertThat(comp.indexOf(topLevelLayer)).isEqualTo(0);
+        // reordering to the current index should be a no-op
+        topLevelLayer.reorderTopLevelLayer(1);
+        assertHistoryEditsAre("Layer Reordering");
 
-        History.redo("Layer Reordering");
-        assertThat(comp.indexOf(topLevelLayer)).isEqualTo(1);
-
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
@@ -358,27 +399,37 @@ class LayerTest {
         }
 
         // set up a dummy selection for mask types that require it
-        TestHelper.setSelection(comp, new Rectangle(1, 1, 2, 2));
+        comp.createSelectionFrom(new Rectangle(1, 1, 2, 2));
         for (MaskInitMethod initMethod : MaskInitMethod.values()) {
-            assertThat(layer).hasNoMask();
+            assertThat(layer).hasNoMask().hasNoMaskUI().isNotEditingMask();
+            assertThat(comp).hasSelection();
 
             layer.addMask(initMethod);
-            assertThat(layer).hasMask();
-            History.assertNumEditsIs(1);
 
-            String expectedEditName = initMethod.needsSelection() ?
-                "Layer Mask from Selection" : "Add Layer Mask";
-            History.undo(expectedEditName);
-            assertThat(layer).hasNoMask();
-
-            History.redo(expectedEditName);
-            assertThat(layer).hasMask();
+            String expectedEditName = initMethod.needsSelection()
+                ? "Layer Mask from Selection"
+                : "Add Layer Mask";
+            verifyUndoRedo(expectedEditName,
+                () -> {
+                    assertThat(layer).hasNoMask().hasNoMaskUI().isNotEditingMask();
+                    assertThat(comp).hasSelection();
+                },
+                () -> {
+                    assertThat(layer)
+                        .hasMask()
+                        .hasMaskUI()
+                        .maskIsEnabled()
+                        .maskIsLinked()
+                        .isEditingMask();
+                    assertThat(comp).hasSelection(!initMethod.needsSelection());
+                });
 
             // undo again to reset state for the next mask type in the loop
             History.undo(expectedEditName);
-            assertThat(layer).hasNoMask();
+            assertThat(layer).hasNoMask().hasNoMaskUI().isNotEditingMask();
+            assertThat(comp).hasSelection();
 
-            iconChecker.verifyUpdateCounts(0, 0);
+            iconChecker.verifyNoUpdates();
         }
     }
 
@@ -387,20 +438,16 @@ class LayerTest {
         if (withMask.isFalse()) {
             return;  // only test deleting if a mask exists
         }
-        assertThat(layer).hasMask();
+
+        comp.setMaskViewMode(MaskViewMode.EDIT_MASK, layer);
+        assertThat(layer).hasMask().hasMaskUI().isEditingMask();
 
         layer.deleteMask(true);
-        assertThat(layer).hasNoMask();
-        History.assertNumEditsIs(1);
-        iconChecker.verifyUpdateCounts(0, 0);
+        verifyUndoRedo("Delete Layer Mask",
+            () -> assertThat(layer).hasMask().hasMaskUI().isEditingMask(),
+            () -> assertThat(layer).hasNoMask().hasNoMaskUI().isNotEditingMask());
 
-        History.undo("Delete Layer Mask");
-        assertThat(layer).hasMask();
-        iconChecker.verifyUpdateCounts(0, 0);
-
-        History.redo("Delete Layer Mask");
-        assertThat(layer).hasNoMask();
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
@@ -413,29 +460,20 @@ class LayerTest {
 
         // disable the layer mask
         layer.setMaskEnabled(false, true);
-        checkMaskIsDisabled(action);
-        History.assertNumEditsIs(1);
-        iconChecker.verifyUpdateCounts(0, 1);
-
-        History.undo("Disable Layer Mask");
-        checkMaskIsEnabled(action);
-        iconChecker.verifyUpdateCounts(0, 2);
-
-        History.redo("Disable Layer Mask");
-        checkMaskIsDisabled(action);
+        verifyUndoRedo("Disable Layer Mask",
+            () -> checkMaskIsEnabled(action),
+            () -> checkMaskIsDisabled(action));
         iconChecker.verifyUpdateCounts(0, 3);
+
+        // setting the same enabled state should be a no-op
+        layer.setMaskEnabled(false, true);
+        assertHistoryEditsAre("Disable Layer Mask");
 
         // now test enabling the layer mask
         layer.setMaskEnabled(true, true);
-        checkMaskIsEnabled(action);
-        iconChecker.verifyUpdateCounts(0, 4);
-
-        History.undo("Enable Layer Mask");
-        checkMaskIsDisabled(action);
-        iconChecker.verifyUpdateCounts(0, 5);
-
-        History.redo("Enable Layer Mask");
-        checkMaskIsEnabled(action);
+        verifyUndoRedo(new String[]{"Disable Layer Mask", "Enable Layer Mask"},
+            () -> checkMaskIsDisabled(action),
+            () -> checkMaskIsEnabled(action));
         iconChecker.verifyUpdateCounts(0, 6);
     }
 
@@ -459,36 +497,29 @@ class LayerTest {
 
         // unlink the layer mask
         layer.getMask().setLinked(false, true);
-        checkMaskIsNotLinked(linkAction);
-
-        History.undo("Unlink Layer Mask");
-        checkMaskIsLinked(linkAction);
-
-        History.redo("Unlink Layer Mask");
-        checkMaskIsNotLinked(linkAction);
+        verifyUndoRedo("Unlink Layer Mask",
+            () -> checkMaskIsLinked(linkAction),
+            () -> checkMaskIsNotLinked(linkAction));
 
         // now link back the layer mask
         layer.getMask().setLinked(true, true);
-        checkMaskIsLinked(linkAction);
+        verifyUndoRedo(new String[]{"Unlink Layer Mask", "Link Layer Mask"},
+            () -> checkMaskIsNotLinked(linkAction),
+            () -> checkMaskIsLinked(linkAction));
 
-        History.undo("Link Layer Mask");
-        checkMaskIsNotLinked(linkAction);
-
-        History.redo("Link Layer Mask");
-        checkMaskIsLinked(linkAction);
-
-        History.assertNumEditsIs(2);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     private void checkMaskIsLinked(ToggleMaskLinkedAction linkAction) {
         assertThat(layer).maskIsLinked();
         assertThat(linkAction).textIs("Unlink"); // the next possible action
+        assertSame(layer.getMask(), layer.getLinked());
     }
 
     private void checkMaskIsNotLinked(ToggleMaskLinkedAction linkAction) {
-        assertThat(layer).hasMask().maskIsNotLinked();
+        assertThat(layer).maskIsNotLinked();
         assertThat(linkAction).textIs("Link"); // the next possible action
+        assertNull(layer.getLinked());
     }
 
     @Test
@@ -498,14 +529,17 @@ class LayerTest {
         }
 
         assertThat(layer).isNotEditingMask();
+        assertSame(layer.getMask(), layer.getLinked());
 
         layer.setEditingMask(true);
         assertThat(layer).isEditingMask();
+        assertNull(layer.getLinked());
 
         layer.setEditingMask(false);
         assertThat(layer).isNotEditingMask();
+        assertSame(layer.getMask(), layer.getLinked());
 
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
         History.assertNumEditsIs(0);
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2022 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -27,7 +27,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Custom AssertJ assertions for {@link ContentLayer} objects.
  */
 public class AdjustmentLayerAssert<S extends AdjustmentLayerAssert<S, T>, T extends AdjustmentLayer> extends LayerAssert<S, T> {
-    public AdjustmentLayerAssert(T actual, Class<S> selfType) {
+    public AdjustmentLayerAssert(T actual) {
+        super(actual, AdjustmentLayerAssert.class);
+    }
+
+    protected AdjustmentLayerAssert(T actual, Class<?> selfType) {
         super(actual, selfType);
     }
 

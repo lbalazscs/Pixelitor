@@ -29,13 +29,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Custom AssertJ assertions for {@link LayerGroup} objects.
  */
-public class GroupLayerAssert extends ContentLayerAssert<GroupLayerAssert, LayerGroup> {
-
-    public GroupLayerAssert(LayerGroup actual) {
-        super(actual, GroupLayerAssert.class);
+// this class would like to inherit from both ContentLayerAssert
+// and LayerHolderAssert, but it has to choose one
+public class LayerGroupAssert extends ContentLayerAssert<LayerGroupAssert, LayerGroup> {
+    public LayerGroupAssert(LayerGroup actual) {
+        super(actual, LayerGroupAssert.class);
     }
 
-    public GroupLayerAssert isPassThrough() {
+    public LayerGroupAssert isPassThrough() {
         isNotNull();
         assertThat(actual.isPassThrough())
             .withFailMessage("Expected layer group '%s' to be in pass-through mode, but it was not.", actual.getName())
@@ -43,7 +44,7 @@ public class GroupLayerAssert extends ContentLayerAssert<GroupLayerAssert, Layer
         return myself;
     }
 
-    public GroupLayerAssert isNotPassThrough() {
+    public LayerGroupAssert isNotPassThrough() {
         isNotNull();
         assertThat(actual.isPassThrough())
             .withFailMessage("Expected layer group '%s' not to be in pass-through mode, but it was.", actual.getName())
@@ -51,7 +52,7 @@ public class GroupLayerAssert extends ContentLayerAssert<GroupLayerAssert, Layer
         return myself;
     }
 
-    public GroupLayerAssert hasNumLayers(int expected) {
+    public LayerGroupAssert hasNumLayers(int expected) {
         isNotNull();
         assertThat(actual.getNumLayers())
             .withFailMessage("Expected layer group '%s' to have %d layers, but found %d.",
@@ -60,13 +61,13 @@ public class GroupLayerAssert extends ContentLayerAssert<GroupLayerAssert, Layer
         return myself;
     }
 
-    public GroupLayerAssert isEmpty() {
+    public LayerGroupAssert isEmpty() {
         isNotNull();
         hasNumLayers(0);
         return myself;
     }
 
-    public GroupLayerAssert isNotEmpty() {
+    public LayerGroupAssert isNotEmpty() {
         isNotNull();
         assertThat(actual.getNumLayers())
             .withFailMessage("Expected layer group '%s' to be non-empty, but it was empty.", actual.getName())
@@ -74,7 +75,7 @@ public class GroupLayerAssert extends ContentLayerAssert<GroupLayerAssert, Layer
         return myself;
     }
 
-    public GroupLayerAssert listContainsLayer(Layer layer) {
+    public LayerGroupAssert listContainsLayer(Layer layer) {
         isNotNull();
         assertThat(actual.hasDirectChild(layer))
             .withFailMessage("Expected layer group '%s' to contain layer '%s', but it did not.",
@@ -91,13 +92,23 @@ public class GroupLayerAssert extends ContentLayerAssert<GroupLayerAssert, Layer
     /**
      * Verifies that the layer group contains exactly the given direct child layers, in the specified order.
      */
-    public GroupLayerAssert layersAre(Layer... expectedLayers) {
+    public LayerGroupAssert layersAre(Layer... expectedLayers) {
         isNotNull();
         List<Layer> actualLayers = actual.directChildrenStream().collect(Collectors.toList());
         assertThat(actualLayers)
             .withFailMessage("Expected layer group '%s' to contain exactly layers %s in order, but found %s.",
                 actual.getName(), Arrays.toString(expectedLayers), actualLayers)
             .containsExactly(expectedLayers);
+        return myself;
+    }
+
+    public LayerGroupAssert layerNamesAre(String... expected) {
+        isNotNull();
+
+        assertThat(actual.directChildrenStream())
+            .extracting(Layer::getName)
+            .containsExactly(expected);
+
         return myself;
     }
 }

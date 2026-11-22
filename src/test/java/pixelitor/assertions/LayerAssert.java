@@ -29,7 +29,11 @@ import static org.assertj.core.api.Assertions.within;
  * Custom AssertJ assertions for {@link Layer} objects.
  */
 public class LayerAssert<S extends LayerAssert<S, T>, T extends Layer> extends AbstractAssert<S, T> {
-    public LayerAssert(T actual, Class<S> selfType) {
+    public LayerAssert(T actual) {
+        this(actual, LayerAssert.class);
+    }
+
+    protected LayerAssert(T actual, Class<?> selfType) {
         super(actual, selfType);
     }
 

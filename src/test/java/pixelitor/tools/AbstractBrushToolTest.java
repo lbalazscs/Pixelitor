@@ -21,7 +21,9 @@ import org.junit.jupiter.api.*;
 import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.MethodSource;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.TestUtils;
+import pixelitor.UnitTestEnv;
 import pixelitor.Views;
 import pixelitor.layers.Drawable;
 import pixelitor.tools.brushes.Brush;
@@ -54,13 +56,13 @@ class AbstractBrushToolTest {
 
     static Stream<AbstractBrushTool> instancesToTest() throws InvocationTargetException, InterruptedException {
         // call it here, because this method runs before beforeAllTests
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
 
         AbstractBrushTool[] brushTools = {BRUSH, ERASER, CLONE, SMUDGE};
         ResourceBundle resources = Texts.getResources();
 
         for (AbstractBrushTool tool : brushTools) {
-            TestHelper.initToolSettings(tool, resources);
+            TestUtils.initToolSettings(tool, resources);
         }
 
         return Arrays.stream(brushTools);
@@ -68,12 +70,12 @@ class AbstractBrushToolTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        var comp = TestHelper.createComp("AbstractBrushToolTest", 2, false);
+        var comp = TestComps.createComp("AbstractBrushToolTest", 2, false);
 
         dr = comp.getActiveDrawableOrThrow();
 

@@ -23,7 +23,9 @@ import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.TestUtils;
+import pixelitor.UnitTestEnv;
 import pixelitor.history.History;
 import pixelitor.testutils.WithMask;
 import pixelitor.tools.move.MoveMode;
@@ -54,7 +56,7 @@ class ContentLayerTest {
     private IconUpdateChecker iconChecker;
 
     static Stream<Arguments> instancesToTest() {
-        return TestHelper.combinations(List.of(
+        return TestUtils.combinations(List.of(
             ImageLayer.class,
             TextLayer.class,
             GradientFillLayer.class
@@ -63,20 +65,20 @@ class ContentLayerTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        comp = TestHelper.createEmptyComp("ContentLayerTest");
-        layer = (ContentLayer) TestHelper.createLayer(layerClass, comp);
+        comp = TestComps.createEmptyComp("ContentLayerTest");
+        layer = (ContentLayer) TestLayers.createLayer(layerClass, comp);
         comp.addLayerWithoutUI(layer);
 
         withMask.configure(layer);
         iconChecker = new IconUpdateChecker(layer);
 
         assertThat(comp)
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .invariantsAreOK();
         History.clear();
     }
@@ -155,26 +157,26 @@ class ContentLayerTest {
 
     @Test
     void render() {
-        var g2 = TestHelper.createGraphics();
-        var image = TestHelper.createImage();
+        var g2 = TestUtils.createGraphics();
+        var image = TestUtils.createImage();
 
         layer.render(g2, image, true);
         layer.render(g2, image, false);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
     void paintLayerOnGraphics() {
-        Graphics2D g2 = TestHelper.createGraphics();
+        Graphics2D g2 = TestUtils.createGraphics();
         layer.paint(g2, false);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 
     @Test
     void setupComposite() {
-        Graphics2D g = TestHelper.createGraphics();
+        Graphics2D g = TestUtils.createGraphics();
         layer.setupComposite(g, true);
         layer.setupComposite(g, false);
-        iconChecker.verifyUpdateCounts(0, 0);
+        iconChecker.verifyNoUpdates();
     }
 }

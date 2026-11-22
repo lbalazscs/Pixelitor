@@ -18,8 +18,13 @@
 package pixelitor.tools.pen;
 
 import org.junit.jupiter.api.*;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.gui.View;
 import pixelitor.history.History;
 import pixelitor.layers.ColorFillLayer;
@@ -27,9 +32,12 @@ import pixelitor.tools.Tools;
 import pixelitor.utils.input.Modifiers;
 
 import java.awt.Graphics2D;
+import java.awt.geom.Path2D;
+import java.util.Arrays;
+import java.util.stream.Stream;
 
 import static org.mockito.Mockito.mock;
-import static pixelitor.TestHelper.assertHistoryEditsAre;
+import static pixelitor.HistoryHelper.assertHistoryEditsAre;
 import static pixelitor.assertions.PixelitorAssertions.assertThat;
 import static pixelitor.tools.pen.AnchorPointType.CUSP;
 import static pixelitor.tools.pen.AnchorPointType.SYMMETRIC;
@@ -44,19 +52,60 @@ class PathBuildingTest {
     private Graphics2D g;
     private PenTool penTool;
 
-    enum CtrlOrAlt {CTRL, ALT}
+    // the "expected build state" when there is no path at all
+    private static final BuildState NO_PATH = null;
+
+    // Used to move the mouse to a new location after each undo/redo,
+    // to check that the undo/redo left a good state.
+    private int mouseMoveCounter;
+
+    private record UndoRedoStep(String editName,
+                                BuildState stateAfterUndo,
+                                BuildState stateAfterRedo) {
+    }
+
+    enum CtrlOrAlt {
+        CTRL(Modifiers.CTRL),
+        ALT(Modifiers.ALT);
+
+        final Modifiers modifiers;
+
+        CtrlOrAlt(Modifiers modifiers) {
+            this.modifiers = modifiers;
+        }
+    }
+
+    /**
+     * How the 3-point subpath is ended: by Ctrl-clicking
+     * somewhere (OPEN) or by clicking on the first anchor (CLOSED).
+     */
+    enum Ending {
+        OPEN("Finish Subpath"),
+        CLOSED("Close Subpath");
+
+        // the name of the history edit created by ending the subpath
+        final String lastEditName;
+
+        Ending(String lastEditName) {
+            this.lastEditName = lastEditName;
+        }
+    }
+
+    /**
+     * Whether the anchors have dragged-out handles or not.
+     */
+    enum Curvature {STRAIGHT, CURVED}
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
         Tools.setActiveTool(Tools.PEN);
     }
 
     @BeforeEach
     void beforeEachTest() {
-        // A real composition that can store paths.
-        // The layer type doesn't matter.
-        comp = TestHelper.createRealComp("PathBuildingTest", ColorFillLayer.class);
+        // the layer type doesn't matter
+        comp = TestComps.createComp("PathBuildingTest", ColorFillLayer.class);
 
         view = comp.getView(); // a mock view
         g = mock(Graphics2D.class);
@@ -71,39 +120,25 @@ class PathBuildingTest {
         assertThat(comp).hasNoPath();
     }
 
-    @Test
-    @DisplayName("closed, curved path")
-    void closedCurvedPath() {
-        SubPath subPath = build3PointSubPath(true, true, 100, 100);
-        undoRedo3PointSubpath(subPath, true);
+    static Stream<Arguments> threePointSubPathVariants() {
+        return Stream.of(Ending.values()).flatMap(ending ->
+            Stream.of(Curvature.values())
+                .map(curvature -> Arguments.of(ending, curvature)));
     }
 
-    @Test
-    @DisplayName("closed, straight path")
-    void closedStraightPath() {
-        SubPath subPath = build3PointSubPath(true, false, 100, 100);
-        undoRedo3PointSubpath(subPath, true);
-    }
-
-    @Test
-    @DisplayName("open, curved path")
-    void openCurvedPath() {
-        SubPath subPath = build3PointSubPath(false, true, 100, 100);
-        undoRedo3PointSubpath(subPath, false);
-    }
-
-    @Test
-    @DisplayName("open, straight path")
-    void openStraightPath() {
-        SubPath subPath = build3PointSubPath(false, false, 100, 100);
-        undoRedo3PointSubpath(subPath, false);
+    @ParameterizedTest(name = "{0}, {1}")
+    @MethodSource("threePointSubPathVariants")
+    @DisplayName("building, undoing and redoing a 3-point subpath")
+    void threePointSubPath(Ending ending, Curvature curvature) {
+        SubPath subPath = build3PointSubPath(ending, curvature, 100, 100);
+        undoRedo3PointSubpath(subPath, ending);
     }
 
     @Test
     @DisplayName("multiple subpaths")
     void multipleSubPaths() {
-        build3PointSubPath(false, false, 100, 100);
-        build3PointSubPath(true, true, 300, 100);
+        build3PointSubPath(Ending.OPEN, Curvature.STRAIGHT, 100, 100);
+        build3PointSubPath(Ending.CLOSED, Curvature.CURVED, 300, 100);
         undoRedoMultipleSubpaths();
     }
 
@@ -160,85 +195,42 @@ class PathBuildingTest {
     /**
      * "The Bezier Game" at https://bezier.method.ac/ has this
      * challenge where a heart shape is built using only two anchor points.
-     * The handles are broken twice with Alt while building the shape
+     * The handles are broken twice with Alt while building the shape.
      */
     @Test
     @DisplayName("two-point heart")
     void buildingTwoPointHeart() {
-        int p1x = 100;
-        int p1y = 100;
         // press at the first anchor point
-        press(p1x, p1y, DRAGGING_OUT_CONTROL);
-
+        press(100, 100, DRAGGING_OUT_CONTROL);
         Path path = comp.getActivePath();
-        assertThat(path).isNotNull();
-
         SubPath subpath = path.getActiveSubpath();
         assertThat(subpath).numAnchorsIs(1);
-
         AnchorPoint firstAnchor = subpath.getAnchor(0);
         assertThat(firstAnchor)
             .typeIs(SYMMETRIC)
-            .isAt(p1x, p1y);
+            .isAt(100, 100);
+        dragOutThenBreakOutHandle(firstAnchor, 100, 100, 50);
 
-        // drag the "out" handle in the opposite direction of the desired "in" control
-        drag(p1x + 25, p1y + 25, DRAGGING_OUT_CONTROL);
-        drag(p1x + 50, p1y + 50, DRAGGING_OUT_CONTROL);
-        assertThat(firstAnchor)
-            .hasCtrlOutAt(p1x + 50, p1y + 50)
-            .hasCtrlInAt(p1x - 50, p1y - 50);
-
-        // alt-drag the "out" handle to its place
-        altDrag(p1x + 50, p1y, DRAGGING_OUT_CONTROL);
-        assertThat(firstAnchor).typeIs(CUSP);
-        altDrag(p1x + 50, p1y - 50, DRAGGING_OUT_CONTROL);
-        release(p1x + 50, p1y - 50, MOVING_TO_NEXT_ANCHOR);
-        assertThat(firstAnchor)
-            .hasCtrlOutAt(p1x + 50, p1y - 50)
-            // since alt breaks the handles, the "in" handle is not supposed to move
-            .hasCtrlInAt(p1x - 50, p1y - 50);
-
-        // move the mouse to the second anchor point
-        int p2x = 100;
-        int p2y = 200;
-        move(p2x, p2y, MOVING_TO_NEXT_ANCHOR);
-        // press to fix the second anchor point
-        press(p2x, p2y, DRAGGING_OUT_CONTROL);
+        // move to the second anchor point and press to fix it
+        move(100, 200, MOVING_TO_NEXT_ANCHOR);
+        press(100, 200, DRAGGING_OUT_CONTROL);
         assertThat(subpath).numAnchorsIs(2);
         AnchorPoint secondAnchor = subpath.getAnchor(1);
         assertThat(secondAnchor)
             .typeIs(SYMMETRIC)
-            .isAt(p2x, p2y);
+            .isAt(100, 200);
+        dragOutThenBreakOutHandle(secondAnchor, 100, 200, -50);
 
-        // drag in the opposite direction of the desired "in" control
-        drag(p2x - 25, p2y + 25, DRAGGING_OUT_CONTROL);
-        drag(p2x - 50, p2y + 50, DRAGGING_OUT_CONTROL);
-        assertThat(secondAnchor)
-            .hasCtrlOutAt(p2x - 50, p2y + 50)
-            .hasCtrlInAt(p2x + 50, p2y - 50);
-
-        // alt-drag the "out" handle to its place
-        altDrag(p2x - 50, p2y - 25, DRAGGING_OUT_CONTROL);
-        assertThat(secondAnchor).typeIs(CUSP);
-        altDrag(p2x - 50, p2y - 50, DRAGGING_OUT_CONTROL);
-        release(p2x - 50, p2y - 50, MOVING_TO_NEXT_ANCHOR);
-        assertThat(secondAnchor)
-            .hasCtrlOutAt(p2x - 50, p2y - 50)
-            // since alt breaks the handles, the "in" handle is not supposed to move
-            .hasCtrlInAt(p2x + 50, p2y - 50);
-
-        // move back to the first anchor point
-        move(p1x, p1y, MOVING_TO_NEXT_ANCHOR);
-
-        // press to close
-        press(p1x, p1y, IDLE);
+        // move back to the first anchor point and press to close
+        move(100, 100, MOVING_TO_NEXT_ANCHOR);
+        press(100, 100, IDLE);
         assertThat(subpath)
             .numAnchorsIs(2)
             .isClosed()
             .isFinished();
 
         // releasing should not change anything
-        release(p1x, p1y, IDLE);
+        release(100, 100, IDLE);
         assertThat(subpath)
             .numAnchorsIs(2)
             .isClosed()
@@ -248,6 +240,39 @@ class PathBuildingTest {
             .numSubPathsIs(1)
             .activeSubPathIs(subpath)
             .isConsistent();
+
+        // the resulting heart shape
+        var heart = new Path2D.Double();
+        heart.moveTo(100, 100);
+        heart.curveTo(150, 50, 150, 150, 100, 200);
+        heart.curveTo(50, 150, 50, 50, 100, 100);
+        heart.closePath();
+        assertThat(path).hasImShapeEqualTo(heart, 0.01);
+    }
+
+    /**
+     * Continues the drag started by pressing at the anchor's location (x, y):
+     * drags out symmetric handles in the opposite direction of the desired "in"
+     * handle ("out" at x + dx, y + 50), then Alt-drags the "out" handle up to
+     * (x + dx, y - 50), which breaks the handles: the "in" handle must stay at
+     * (x - dx, y - 50).
+     */
+    private void dragOutThenBreakOutHandle(AnchorPoint anchor, int x, int y, int dx) {
+        drag(x + dx / 2, y + 25, DRAGGING_OUT_CONTROL);
+        drag(x + dx, y + 50, DRAGGING_OUT_CONTROL);
+        assertThat(anchor)
+            .hasCtrlOutAt(x + dx, y + 50)
+            .hasCtrlInAt(x - dx, y - 50);
+
+        // alt-drag the "out" handle to its place
+        altDrag(x + dx, y - 25, DRAGGING_OUT_CONTROL);
+        assertThat(anchor).typeIs(CUSP);
+        altDrag(x + dx, y - 50, DRAGGING_OUT_CONTROL);
+        release(x + dx, y - 50, MOVING_TO_NEXT_ANCHOR);
+        assertThat(anchor)
+            .hasCtrlOutAt(x + dx, y - 50)
+            // since alt breaks the handles, the "in" handle is not supposed to move
+            .hasCtrlInAt(x - dx, y - 50);
     }
 
     // The previous "heart with two anchors" test only
@@ -305,24 +330,119 @@ class PathBuildingTest {
             .isNotActive();
     }
 
-    // This test drags on a previous anchor point, rather than on a control point.
-    // Expected result: drag out new, symmetric control handles
-    @Test
-    @DisplayName("Alt-drag on a previous anchor")
-    void altDragOnPreviousAnchor() {
-        verifyModifierDragOnPreviousAnchor(CtrlOrAlt.ALT);
+    @ParameterizedTest(name = "{0} toggles the move-editing state")
+    @EnumSource(CtrlOrAlt.class)
+    void modifierKeyTogglesMoveEditingState(CtrlOrAlt modifier) {
+        click(100, 100);
+
+        move(125, 100, MOVING_TO_NEXT_ANCHOR);
+        // pressing the modifier stops the rubber band...
+        move(150, 100, MOVE_EDITING_PREVIOUS, modifier.modifiers);
+        // ...and releasing it resumes normal path building
+        move(175, 100, MOVING_TO_NEXT_ANCHOR);
+    }
+
+    /**
+     * Ctrl-drag moves a previous anchor. Alt-drag on a previous anchor
+     * (rather than on a handle) drags out new, symmetric handles.
+     */
+    @ParameterizedTest(name = "{0}-drag on a previous anchor")
+    @EnumSource(CtrlOrAlt.class)
+    void modifierDragOnPreviousAnchor(CtrlOrAlt modifier) {
+        SubPath subpath = buildUnfinishedHorizontalSubPath();
+        AnchorPoint secondAnchor = subpath.getAnchor(1);
+        Modifiers mod = modifier.modifiers;
+
+        // move back towards the second anchor: it activates when the mouse is close
+        move(275, 100, MOVING_TO_NEXT_ANCHOR);
+        move(250, 100, MOVING_TO_NEXT_ANCHOR);
+        move(202, 100, MOVE_EDITING_PREVIOUS, mod);
+        assertEditedPointIsActive(secondAnchor, modifier, 200, 100);
+
+        // even closer, but without the modifier: nothing should be active
+        move(201, 100, MOVING_TO_NEXT_ANCHOR);
+        assertThat(secondAnchor).isNotActive();
+        assertThat(secondAnchor.ctrlOut).isNotActive();
+
+        // press on the second anchor...
+        press(200, 100, DRAG_EDITING_PREVIOUS, mod);
+        assertEditedPointIsActive(secondAnchor, modifier, 200, 100);
+        // ...and drag it downwards
+        drag(200, 150, DRAG_EDITING_PREVIOUS);
+        assertEditedPointIsActive(secondAnchor, modifier, 200, 150);
+        release(200, 200, MOVING_TO_NEXT_ANCHOR);
+
+        switch (modifier) {
+            case CTRL -> assertThat(secondAnchor).isAt(200, 200).isActive();
+            case ALT -> {
+                assertThat(secondAnchor.ctrlOut).isAt(200, 200).isActive();
+                // the in handle moved up symmetrically, the anchor itself didn't move
+                assertThat(secondAnchor)
+                    .isAt(200, 100)
+                    .hasCtrlInAt(200, 0);
+            }
+        }
+
+        // move away: the point should deactivate
+        move(150, 100, MOVING_TO_NEXT_ANCHOR);
+        assertThat(secondAnchor).isNotActive();
+        assertThat(secondAnchor.ctrlOut).isNotActive();
     }
 
     @Test
-    @DisplayName("Ctrl-drag on a previous anchor")
-    void movingPreviousAnchorsWithCtrl() {
-        verifyModifierDragOnPreviousAnchor(CtrlOrAlt.CTRL);
+    @DisplayName("Ctrl-drag on an anchor of a finished subpath")
+    void ctrlDragOnAnchorOfFinishedSubPath() {
+        SubPath subpath = buildUnfinishedHorizontalSubPath();
+        AnchorPoint firstAnchor = subpath.getAnchor(0);
+
+        // ctrl-click between the anchors to finish the subpath without closing it
+        ctrlClick(150, 100, IDLE);
+        assertThat(subpath)
+            .numAnchorsIs(3)
+            .isNotClosed()
+            .isFinished();
+
+        move(120, 100, IDLE);
+        // ctrl-press on the first anchor...
+        ctrlPress(100, 100, DRAG_EDITING_PREVIOUS);
+        // ...and drag it downwards
+        drag(100, 150, DRAG_EDITING_PREVIOUS);
+        release(100, 200, IDLE);
+        assertThat(firstAnchor).isAt(100, 200);
+    }
+
+    /**
+     * Builds an unfinished subpath of straight segments with anchors at x = 100, 200 and 300.
+     */
+    private SubPath buildUnfinishedHorizontalSubPath() {
+        click(100, 100);
+        click(200, 100);
+        click(300, 100);
+
+        SubPath subpath = comp.getActivePath().getActiveSubpath();
+        assertThat(subpath)
+            .numAnchorsIs(3)
+            .isNotClosed()
+            .isNotFinished();
+        return subpath;
+    }
+
+    /**
+     * Ctrl activates the anchor itself, Alt activates its out handle.
+     */
+    private static void assertEditedPointIsActive(AnchorPoint anchor, CtrlOrAlt modifier,
+                                                  double x, double y) {
+        switch (modifier) {
+            case CTRL -> assertThat(anchor).isActive().isAt(x, y);
+            case ALT -> assertThat(anchor.ctrlOut).isActive().isAt(x, y);
+        }
+        assertThat(anchor).typeIs(SYMMETRIC);
     }
 
     @Test
-    @DisplayName("moving position after undoing the closing of a subpath")
-    void movingPositionAfterUndoingCloseMustBeAtMouse() {
-        SubPath subPath = build3PointSubPath(true, true, 100, 100);
+    @DisplayName("moving point follows the mouse after undoing the closing of a subpath")
+    void movingPointFollowsMouseAfterUndoingClose() {
+        SubPath subPath = build3PointSubPath(Ending.CLOSED, Curvature.CURVED, 100, 100);
 
         // move the mouse away before undoing
         move(142, 42, IDLE);
@@ -443,387 +563,195 @@ class PathBuildingTest {
             .firstAnchorIsAt(456, 654);
     }
 
-    private void verifyModifierDragOnPreviousAnchor(CtrlOrAlt modifier) {
-        // click to add the first anchor point
-        click(100, 100);
-        Path path = comp.getActivePath();
-        SubPath subpath = path.getActiveSubpath();
+    private SubPath build3PointSubPath(Ending ending, Curvature curvature,
+                                       int startX, int startY) {
+        // first anchor: the out handle goes to the upper right
+        placeAnchor(startX, startY, curvature, 40, -40);
+        SubPath subpath = comp.getActivePath().getActiveSubpath();
         assertThat(subpath).numAnchorsIs(1);
-        AnchorPoint firstAnchor = subpath.getAnchor(0);
 
-        move(125, 100, MOVING_TO_NEXT_ANCHOR);
-        switch (modifier) {
-            case CTRL -> ctrlMove(150, 100, MOVE_EDITING_PREVIOUS);
-            case ALT -> altMove(150, 100, MOVE_EDITING_PREVIOUS);
-        }
-        move(175, 100, MOVING_TO_NEXT_ANCHOR);
-
-        // click again to add the second anchor point
-        click(200, 100);
-        assertThat(subpath).numAnchorsIs(2);
-        AnchorPoint secondAnchor = subpath.getAnchor(1);
-
-        move(225, 100, MOVING_TO_NEXT_ANCHOR);
-        move(250, 100, MOVING_TO_NEXT_ANCHOR);
-        switch (modifier) {
-            case CTRL -> ctrlMove(275, 100, MOVE_EDITING_PREVIOUS);
-            case ALT -> altMove(275, 100, MOVE_EDITING_PREVIOUS);
-        }
-
-        // click again to add the third anchor point
-        click(300, 100);
-        assertThat(subpath)
-            .numAnchorsIs(3)
-            .isNotClosed()
-            .isNotFinished();
-
-        // move back towards the second point
-        move(275, 100, MOVING_TO_NEXT_ANCHOR);
-        move(250, 100, MOVING_TO_NEXT_ANCHOR);
-
-        // now we are close to the second point, it should become active
-        switch (modifier) {
-            case CTRL -> ctrlMove(202, 100, MOVE_EDITING_PREVIOUS);
-            case ALT -> altMove(202, 100, MOVE_EDITING_PREVIOUS);
-        }
-        checkActive(secondAnchor, modifier, 200, 100);
-
-        // now we are even closer, but release ctrl/alt,
-        // so both of them should be inactive
-        move(201, 100, MOVING_TO_NEXT_ANCHOR);
-        assertThat(secondAnchor).isNotActive();
-        assertThat(secondAnchor.ctrlOut).isNotActive();
-
-        // press on the second point...
-        switch (modifier) {
-            case CTRL -> ctrlPress(200, 100, DRAG_EDITING_PREVIOUS);
-            case ALT -> altPress(200, 100, DRAG_EDITING_PREVIOUS);
-        }
-        checkActive(secondAnchor, modifier, 200, 100);
-        // ...and drag it downwards
-        drag(200, 150, DRAG_EDITING_PREVIOUS);
-        checkActive(secondAnchor, modifier, 200, 150);
-        release(200, 200, MOVING_TO_NEXT_ANCHOR);
-        switch (modifier) {
-            case CTRL -> assertThat(secondAnchor).isAt(200, 200).isActive();
-            case ALT -> {
-                assertThat(secondAnchor.ctrlOut).isAt(200, 200).isActive();
-                // check that the in handle was moved up symmetrically...
-                // ...and that the anchor didn't move at all
-                assertThat(secondAnchor)
-                    .isAt(200, 100)
-                    .hasCtrlInAt(200, 0);
-            }
-        }
-        // move away, the point should deactivate
-        move(150, 100, MOVING_TO_NEXT_ANCHOR);
-        assertThat(secondAnchor).isNotActive();
-        assertThat(secondAnchor.ctrlOut).isNotActive();
-
-        // ctrl-click between the points to finish the curve without closing
-        ctrlPress(150, 100, IDLE);
-        release(150, 100, IDLE);
-        assertThat(subpath)
-            .numAnchorsIs(3)
-            .isNotClosed()
-            .isFinished();
-
-        move(120, 100, IDLE);
-        // ctrl-click on the first point...
-        ctrlPress(100, 100, DRAG_EDITING_PREVIOUS);
-        // ...and drag it downwards
-        drag(100, 150, DRAG_EDITING_PREVIOUS);
-        release(100, 200, IDLE);
-        assertThat(firstAnchor).isAt(100, 200);
-    }
-
-    private static void checkActive(AnchorPoint anchor, CtrlOrAlt modifier, double x, double y) {
-        switch (modifier) {
-            case CTRL -> assertThat(anchor).isActive().isAt(x, y);
-            case ALT -> assertThat(anchor.ctrlOut).isActive().isAt(x, y);
-        }
-        assertThat(anchor).typeIs(SYMMETRIC);
-    }
-
-    private SubPath build3PointSubPath(boolean closed, boolean curved, int startX, int startY) {
-        // first anchor point
-        press(startX, startY, DRAGGING_OUT_CONTROL);
-        Path path = comp.getActivePath();
-        assertThat(path).isNotNull();
-        SubPath subpath = path.getActiveSubpath();
-        assertThat(subpath).numAnchorsIs(1);
-        AnchorPoint firstAnchor = subpath.getAnchor(0);
-        assertThat(firstAnchor)
-            .isAt(startX, startY)
-            .isAtIm(startX, startY);
-        if (curved) {
-            // curved: drag out the control points before releasing
-            drag(startX + 10, startY - 10, DRAGGING_OUT_CONTROL);
-            assertThat(firstAnchor.ctrlOut)
-                .isAt(startX + 10, startY - 10)
-                .isAtIm(startX + 10, startY - 10);
-            drag(startX + 20, startY - 20, DRAGGING_OUT_CONTROL);
-            drag(startX + 30, startY - 30, DRAGGING_OUT_CONTROL);
-            assertThat(subpath).numAnchorsIs(1);
-
-            // release to set the final value of the control point
-            release(startX + 40, startY - 40, MOVING_TO_NEXT_ANCHOR);
-            assertThat(subpath).numAnchorsIs(1);
-            assertThat(firstAnchor.ctrlOut)
-                .isAt(startX + 40, startY - 40)
-                .isAtIm(startX + 40, startY - 40)
-                .isNotRetracted();
-            assertThat(firstAnchor.ctrlIn).isNotRetracted();
-        } else {
-            // not curved: release at the click location
-            release(startX, startY, MOVING_TO_NEXT_ANCHOR);
-            assertThat(firstAnchor).bothControlsAreRetracted();
-        }
-
-        // move towards the second anchor point
+        // move towards the second anchor, then place it
         move(startX + 80, startY, MOVING_TO_NEXT_ANCHOR);
         move(startX + 90, startY, MOVING_TO_NEXT_ANCHOR);
-
-        // press to fix the second path point
-        int p2x = startX + 100;
-        int p2y = startY;
-        press(p2x, startY, DRAGGING_OUT_CONTROL);
+        placeAnchor(startX + 100, startY, curvature, 30, 30);
         assertThat(subpath).numAnchorsIs(2);
-        AnchorPoint secondAnchor = subpath.getAnchor(1);
-        assertThat(secondAnchor)
-            .isAt(p2x, p2y)
-            .isAtIm(p2x, p2y);
-        if (curved) {
-            // curved: drag out the control points before releasing
-            drag(p2x + 10, p2y + 10, DRAGGING_OUT_CONTROL);
-            drag(p2x + 20, p2y + 20, DRAGGING_OUT_CONTROL);
-            drag(p2x + 30, p2y + 30, DRAGGING_OUT_CONTROL);
-            // release to set the final value of the control point
-            release(p2x + 30, p2y + 30, MOVING_TO_NEXT_ANCHOR);
-            assertThat(secondAnchor.ctrlIn).isNotRetracted();
-            assertThat(secondAnchor.ctrlOut).isNotRetracted();
-        } else {
-            // not curved: release at the click location
-            release(p2x, p2y, MOVING_TO_NEXT_ANCHOR);
-            assertThat(secondAnchor).bothControlsAreRetracted();
-        }
 
-        // move towards the third anchor point
+        // move towards the third anchor, then place it
         move(startX + 70, startY + 100, MOVING_TO_NEXT_ANCHOR);
         move(startX + 60, startY + 100, MOVING_TO_NEXT_ANCHOR);
+        placeAnchor(startX + 50, startY + 100, curvature, -40, 0);
+        assertThat(subpath).numAnchorsIs(3);
 
-        // third anchor point
-        int p3x = startX + 50;
-        int p3y = startY + 100;
-        press(p3x, p3y, DRAGGING_OUT_CONTROL);
-
-        if (!closed) {
-            release(p3x + 1, p3y + 1, MOVING_TO_NEXT_ANCHOR);
-
-            // if not closed, finish by ctrl-press somewhere
-            ctrlPress(p3x + 42, p3y + 42, IDLE);
-            release(p3x + 42, p3y + 42, IDLE);
-
-            assertThat(subpath)
-                .isConsistent()
-                .isNotClosed()
-                .isFinished()
-                .firstAnchorIsNotActive()
-                .numAnchorsIs(3);
-            return subpath;
+        switch (ending) {
+            // a point far away from all handles
+            case OPEN -> finishWithCtrlClick(subpath, startX + 92, startY + 142);
+            case CLOSED -> closeByClickingFirstAnchor(subpath, startX, startY);
         }
+        assertThat(subpath).numAnchorsIs(3);
+        return subpath;
+    }
 
-        // from here closed is true, and the curve is closed
+    /**
+     * Places a new anchor by pressing at (x, y). If the curvature is CURVED, the
+     * out handle is dragged by (handleDx, handleDy) before the mouse is released.
+     */
+    private void placeAnchor(int x, int y, Curvature curvature,
+                             int handleDx, int handleDy) {
+        press(x, y, DRAGGING_OUT_CONTROL);
 
-        AnchorPoint thirdAnchor = subpath.getAnchor(2);
-        assertThat(thirdAnchor)
-            .isAt(p3x, p3y)
-            .isAtIm(p3x, p3y);
-        if (curved) {
-            // curved: drag out the control points before releasing
-            drag(p3x - 10, p3y, DRAGGING_OUT_CONTROL);
-            drag(p3x - 20, p3y, DRAGGING_OUT_CONTROL);
-            drag(p3x - 30, p3y, DRAGGING_OUT_CONTROL);
-            // release to set the final value of the control point
-            release(p3x - 40, p3y, MOVING_TO_NEXT_ANCHOR);
-        } else {
-            // not curved: release at the click location
-            release(p3x, p3y, MOVING_TO_NEXT_ANCHOR);
+        SubPath subpath = comp.getActivePath().getActiveSubpath();
+        AnchorPoint anchor = subpath.getLastAnchor();
+        int numAnchors = subpath.getNumAnchors();
+        assertThat(anchor)
+            .isAt(x, y)
+            .isAtIm(x, y);
+
+        switch (curvature) {
+            case CURVED -> {
+                drag(x + handleDx / 3, y + handleDy / 3, DRAGGING_OUT_CONTROL);
+                drag(x + 2 * handleDx / 3, y + 2 * handleDy / 3, DRAGGING_OUT_CONTROL);
+                // dragging out handles must not add anchors
+                assertThat(subpath).numAnchorsIs(numAnchors);
+
+                // the release sets the final position of the handle
+                release(x + handleDx, y + handleDy, MOVING_TO_NEXT_ANCHOR);
+                assertThat(anchor.ctrlOut)
+                    .isAt(x + handleDx, y + handleDy)
+                    .isAtIm(x + handleDx, y + handleDy)
+                    .isNotRetracted();
+                assertThat(anchor.ctrlIn).isNotRetracted();
+            }
+            case STRAIGHT -> {
+                // release at the click location: the handles stay retracted
+                release(x, y, MOVING_TO_NEXT_ANCHOR);
+                assertThat(anchor).bothControlsAreRetracted();
+            }
         }
+        assertThat(subpath).numAnchorsIs(numAnchors);
+    }
 
-        // move towards the first point
-        move(startX, startY + 20, MOVING_TO_NEXT_ANCHOR);
+    private void finishWithCtrlClick(SubPath subpath, int x, int y) {
+        // a Ctrl-click that is not on any handle finishes the subpath without closing it
+        ctrlClick(x, y, IDLE);
+        assertThat(subpath)
+            .isConsistent()
+            .isNotClosed()
+            .isFinished()
+            .firstAnchorIsNotActive();
+    }
+
+    private void closeByClickingFirstAnchor(SubPath subpath, int firstX, int firstY) {
+        // the first anchor activates only when the mouse gets close to it
+        move(firstX, firstY + 20, MOVING_TO_NEXT_ANCHOR);
         assertThat(subpath)
             .isNotClosed()
             .firstAnchorIsNotActive();
-        move(startX, startY + 3, MOVING_TO_NEXT_ANCHOR);
-        // we are close to the first point, it should become active
+        move(firstX, firstY + 3, MOVING_TO_NEXT_ANCHOR);
         assertThat(subpath)
             .isNotClosed()
             .isNotFinished()
             .firstAnchorIsActive();
-        // click to close
-        press(startX, startY, IDLE);
+
+        // clicking on the active first anchor closes the subpath
+        press(firstX, firstY, IDLE);
         assertThat(subpath)
             .isConsistent()
             .isClosed()
             .isFinished()
-            .firstAnchorIsNotActive()
-            .numAnchorsIs(3);
-        release(startX, startY, IDLE);
-
-        return subpath;
+            .firstAnchorIsNotActive();
+        release(firstX, firstY, IDLE);
     }
 
-    private void undoRedo3PointSubpath(SubPath subPath, boolean closed) {
-        if (closed) {
-            assertThat(subPath)
-                .isClosed()
-                .isFinished();
-            assertHistoryEditsAre(
-                "Subpath Start",
-                "Add Anchor Point",
-                "Add Anchor Point",
-                "Close Subpath");
-        } else {
-            assertThat(subPath)
-                .isNotClosed()
-                .isFinished();
-            assertHistoryEditsAre(
-                "Subpath Start",
-                "Add Anchor Point",
-                "Add Anchor Point",
-                "Finish Subpath");
-        }
-        move(0, 0, IDLE);
-
-        // now undo until everything is undone
-        if (closed) {
-            undo("Close Subpath", MOVING_TO_NEXT_ANCHOR);
-        } else {
-            undo("Finish Subpath", MOVING_TO_NEXT_ANCHOR);
-        }
-        assertThat(subPath)
-            .isNotClosed()
-            .isNotFinished()
-            .numAnchorsIs(3);
-        // move the mouse to check that the undo left a good state
-        move(1, 1, MOVING_TO_NEXT_ANCHOR);
-
-        undo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        assertThat(subPath)
-            .numAnchorsIs(2);
-        move(2, 2, MOVING_TO_NEXT_ANCHOR);
-
-        undo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        assertThat(subPath)
-            .isNotClosed()
-            .isNotFinished()
-            .numAnchorsIs(1);
-        move(3, 3, MOVING_TO_NEXT_ANCHOR);
-
-        undo("Subpath Start", null);
-        assertThat(subPath)
-            .numAnchorsIs(1); // the edit removes the entire subpath
-        assertThat(comp).hasNoPath();
-        move(4, 4, null);
-
-        // now redo until everything is redone
-        redo("Subpath Start", MOVING_TO_NEXT_ANCHOR);
-        assertThat(subPath)
-            .numAnchorsIs(1);
-        move(5, 5, MOVING_TO_NEXT_ANCHOR);
-
-        redo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        assertThat(subPath)
-            .numAnchorsIs(2);
-        move(6, 6, MOVING_TO_NEXT_ANCHOR);
-
-        redo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        assertThat(subPath)
-            .isNotClosed()
-            .isNotFinished()
-            .numAnchorsIs(3);
-        move(7, 7, MOVING_TO_NEXT_ANCHOR);
-
-        if (closed) {
-            redo("Close Subpath", IDLE);
-            assertThat(subPath)
-                .isClosed()
-                .isFinished()
-                .numAnchorsIs(3);
-            move(8, 8, IDLE);
-        } else {
-            redo("Finish Subpath", IDLE);
-            assertThat(subPath)
-                .isNotClosed()
-                .isFinished()
-                .numAnchorsIs(3);
-            move(8, 8, IDLE);
-        }
-    }
-
-    private void undoRedoMultipleSubpaths() {
-        // undo and redo everything, adding mouse movements to
-        // check that the state left bt undo/redo is OK
+    private void undoRedo3PointSubpath(SubPath subPath, Ending ending) {
+        String lastEdit = ending.lastEditName;
         assertHistoryEditsAre(
             "Subpath Start",
             "Add Anchor Point",
             "Add Anchor Point",
-            "Finish Subpath",
-            "Subpath Start",
-            "Add Anchor Point",
-            "Add Anchor Point",
-            "Close Subpath");
+            lastEdit);
+        assertFinished(subPath, ending);
+        move(0, 0, IDLE);
 
-        undo("Close Subpath", MOVING_TO_NEXT_ANCHOR);
-        move(1, 1, MOVING_TO_NEXT_ANCHOR);
-
-        undo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(2, 2, MOVING_TO_NEXT_ANCHOR);
+        // undo everything, moving the mouse after each step
+        undo(lastEdit, MOVING_TO_NEXT_ANCHOR);
+        assertThat(subPath).isNotClosed().isNotFinished().numAnchorsIs(3);
+        moveToNewLocation(MOVING_TO_NEXT_ANCHOR);
 
         undo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(3, 3, MOVING_TO_NEXT_ANCHOR);
-
-        undo("Subpath Start", IDLE);
-        move(4, 4, IDLE);
-
-        undo("Finish Subpath", MOVING_TO_NEXT_ANCHOR);
-        move(5, 5, MOVING_TO_NEXT_ANCHOR);
+        assertThat(subPath).numAnchorsIs(2);
+        moveToNewLocation(MOVING_TO_NEXT_ANCHOR);
 
         undo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(6, 6, MOVING_TO_NEXT_ANCHOR);
+        assertThat(subPath).isNotClosed().isNotFinished().numAnchorsIs(1);
+        moveToNewLocation(MOVING_TO_NEXT_ANCHOR);
 
-        undo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(7, 7, MOVING_TO_NEXT_ANCHOR);
+        undo("Subpath Start", NO_PATH);
+        assertThat(comp).hasNoPath();
+        // the subpath object itself is untouched, it was just removed from the path
+        assertThat(subPath).numAnchorsIs(1);
+        moveToNewLocation(NO_PATH);
 
-        undo("Subpath Start", null);
-        move(8, 8, null);
-
-        // now redo everything
+        // redo everything, moving the mouse after each step
         redo("Subpath Start", MOVING_TO_NEXT_ANCHOR);
-        move(9, 9, MOVING_TO_NEXT_ANCHOR);
+        assertThat(subPath).numAnchorsIs(1);
+        moveToNewLocation(MOVING_TO_NEXT_ANCHOR);
 
         redo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(10, 10, MOVING_TO_NEXT_ANCHOR);
+        assertThat(subPath).numAnchorsIs(2);
+        moveToNewLocation(MOVING_TO_NEXT_ANCHOR);
 
         redo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(11, 11, MOVING_TO_NEXT_ANCHOR);
+        assertThat(subPath).isNotClosed().isNotFinished().numAnchorsIs(3);
+        moveToNewLocation(MOVING_TO_NEXT_ANCHOR);
 
-        redo("Finish Subpath", IDLE);
-        move(12, 12, IDLE);
+        redo(lastEdit, IDLE);
+        assertFinished(subPath, ending);
+        assertThat(subPath).numAnchorsIs(3);
+        moveToNewLocation(IDLE);
+    }
 
-        redo("Subpath Start", MOVING_TO_NEXT_ANCHOR);
-        move(13, 13, MOVING_TO_NEXT_ANCHOR);
+    private static void assertFinished(SubPath subPath, Ending ending) {
+        assertThat(subPath).isFinished();
+        if (ending == Ending.CLOSED) {
+            assertThat(subPath).isClosed();
+        } else {
+            assertThat(subPath).isNotClosed();
+        }
+    }
 
-        redo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(14, 14, MOVING_TO_NEXT_ANCHOR);
+    private void undoRedoMultipleSubpaths() {
+        undoAndRedoAll(
+            new UndoRedoStep("Subpath Start", NO_PATH, MOVING_TO_NEXT_ANCHOR),
+            new UndoRedoStep("Add Anchor Point", MOVING_TO_NEXT_ANCHOR, MOVING_TO_NEXT_ANCHOR),
+            new UndoRedoStep("Add Anchor Point", MOVING_TO_NEXT_ANCHOR, MOVING_TO_NEXT_ANCHOR),
+            new UndoRedoStep("Finish Subpath", MOVING_TO_NEXT_ANCHOR, IDLE),
+            // undoing the start of the second subpath leaves the first one finished
+            new UndoRedoStep("Subpath Start", IDLE, MOVING_TO_NEXT_ANCHOR),
+            new UndoRedoStep("Add Anchor Point", MOVING_TO_NEXT_ANCHOR, MOVING_TO_NEXT_ANCHOR),
+            new UndoRedoStep("Add Anchor Point", MOVING_TO_NEXT_ANCHOR, MOVING_TO_NEXT_ANCHOR),
+            new UndoRedoStep("Close Subpath", MOVING_TO_NEXT_ANCHOR, IDLE));
+    }
 
-        redo("Add Anchor Point", MOVING_TO_NEXT_ANCHOR);
-        move(15, 15, MOVING_TO_NEXT_ANCHOR);
+    /**
+     * Verifies that the history contains exactly the given edits, then undoes
+     * all of them (last first) and redoes all of them, checking the build state
+     * and moving the mouse after every step.
+     */
+    private void undoAndRedoAll(UndoRedoStep... steps) {
+        String[] editNames = Arrays.stream(steps)
+            .map(UndoRedoStep::editName)
+            .toArray(String[]::new);
+        assertHistoryEditsAre(editNames);
 
-        redo("Close Subpath", IDLE);
-        move(16, 16, IDLE);
+        for (int i = steps.length - 1; i >= 0; i--) {
+            BuildState state = steps[i].stateAfterUndo();
+            undo(steps[i].editName(), state);
+            moveToNewLocation(state);
+        }
+        for (UndoRedoStep step : steps) {
+            redo(step.editName(), step.stateAfterRedo());
+            moveToNewLocation(step.stateAfterRedo());
+        }
     }
 
     private void undo(String edit, BuildState state) {
@@ -940,5 +868,10 @@ class PathBuildingTest {
         } else {
             assertThat(penTool.getBuildState()).isEqualTo(expected);
         }
+    }
+
+    private void moveToNewLocation(BuildState expectedState) {
+        mouseMoveCounter++;
+        move(mouseMoveCounter, mouseMoveCounter, expectedState);
     }
 }

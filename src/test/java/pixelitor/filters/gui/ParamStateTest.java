@@ -23,14 +23,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import pixelitor.TestHelper;
+import pixelitor.HistoryHelper;
+import pixelitor.UnitTestEnv;
 
 import java.util.stream.Stream;
 
-import static java.awt.Color.BLACK;
-import static java.awt.Color.BLUE;
-import static java.awt.Color.GREEN;
-import static java.awt.Color.RED;
+import static java.awt.Color.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static pixelitor.filters.gui.TransparencyMode.RANDOMIZED_ALPHA;
 import static pixelitor.utils.AngleUnit.INTUITIVE_DEGREES;
@@ -39,12 +37,12 @@ import static pixelitor.utils.AngleUnit.INTUITIVE_DEGREES;
 class ParamStateTest {
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode(true);
+        UnitTestEnv.init(true);
     }
 
     @AfterEach
     void afterEachTest() {
-        TestHelper.verifyAndClearHistory();
+        HistoryHelper.verifyAndClearHistory();
     }
 
     static Stream<Arguments> instancesToTest() {

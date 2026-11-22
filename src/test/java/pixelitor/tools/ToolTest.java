@@ -22,9 +22,7 @@ import org.junit.jupiter.params.Parameter;
 import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
-import pixelitor.Composition;
-import pixelitor.TestHelper;
-import pixelitor.Views;
+import pixelitor.*;
 import pixelitor.filters.gui.UserPreset;
 import pixelitor.gui.GlobalEvents;
 import pixelitor.gui.View;
@@ -64,12 +62,12 @@ class ToolTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     static Stream<Arguments> instancesToTest() throws InvocationTargetException, InterruptedException {
         // this method runs before beforeAllTests
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
 
         Tools.CLONE.setState(CloneTool.State.CLONING);
 
@@ -80,7 +78,7 @@ class ToolTest {
         ResourceBundle resources = Texts.getResources();
 
         for (Tool tool : tools) {
-            TestHelper.initToolSettings(tool, resources);
+            TestUtils.initToolSettings(tool, resources);
 
             // for each combination create an independent test run
             for (Alt alt : Alt.values()) {
@@ -99,7 +97,7 @@ class ToolTest {
 
     @BeforeEach
     void beforeEachTest() {
-        Composition comp = TestHelper.createComp("ToolTest", 2, true);
+        Composition comp = TestComps.createComp("ToolTest", 2, true);
         view = comp.getView();
         Tools.setActiveTool(tool);
         tool.toolActivated(view);

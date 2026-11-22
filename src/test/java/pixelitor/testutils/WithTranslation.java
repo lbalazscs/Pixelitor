@@ -18,10 +18,13 @@
 package pixelitor.testutils;
 
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestUtils;
 import pixelitor.layers.ContentLayer;
+import pixelitor.layers.Layer;
 
 import java.awt.Point;
+
+import static pixelitor.assertions.PixelitorAssertions.assertThat;
 
 /**
  * Whether and how translatios should be applied to content layers during tests.
@@ -46,13 +49,13 @@ public enum WithTranslation {
         @Override
         public void configure(Composition comp) {
             comp.forEachNestedLayerOfType(ContentLayer.class, contentLayer ->
-                TestHelper.setTranslation(comp, contentLayer, this));
+                setTranslation(comp, contentLayer, this));
         }
 
         @Override
         public void move(Composition comp) {
-            TestHelper.move(comp, 2, 2, false);
-            TestHelper.move(comp, -4, -4, false);
+            TestUtils.move(comp, 2, 2, false);
+            TestUtils.move(comp, -4, -4, false);
         }
 
         @Override
@@ -69,6 +72,30 @@ public enum WithTranslation {
     WithTranslation(int expectedTx, int expectedTy) {
         this.expectedTx = expectedTx;
         this.expectedTy = expectedTy;
+    }
+
+    private static void setTranslation(Composition comp,
+                                       ContentLayer layer,
+                                       WithTranslation translation) {
+        // Composition only allows moving the active layer,
+        // so if the given layer is not active, activate it temporarily
+        Layer activeLayerBefore = comp.getActiveLayer();
+        boolean activeLayerChanged = false;
+        if (layer != activeLayerBefore) {
+            comp.setActiveLayer(layer);
+            activeLayerChanged = true;
+        }
+
+        // should be used on layers without translation
+        assertThat(layer).hasNoTranslation();
+
+        translation.move(comp);
+
+        assertThat(layer).translationIs(translation.getExpectedValue());
+
+        if (activeLayerChanged) {
+            comp.setActiveLayer(activeLayerBefore);
+        }
     }
 
     public abstract void configure(Composition comp);
@@ -91,5 +118,9 @@ public enum WithTranslation {
 
     public boolean isTrue() {
         return expectedTx != 0 || expectedTy != 0;
+    }
+
+    public boolean isFalse() {
+        return !isTrue();
     }
 }

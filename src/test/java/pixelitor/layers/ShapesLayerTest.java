@@ -18,9 +18,7 @@
 package pixelitor.layers;
 
 import org.junit.jupiter.api.*;
-import pixelitor.Composition;
-import pixelitor.CopyOptions;
-import pixelitor.TestHelper;
+import pixelitor.*;
 import pixelitor.gui.View;
 import pixelitor.tools.Tools;
 import pixelitor.tools.gui.ToolButton;
@@ -40,14 +38,14 @@ class ShapesLayerTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
         Tools.SHAPES.setButton(mock(ToolButton.class));
     }
 
     @BeforeEach
     void beforeEachTest() {
-        comp = TestHelper.createEmptyComp("ShapesLayerTest");
-        layer = TestHelper.createEmptyShapesLayer(comp, "test");
+        comp = TestComps.createEmptyComp("ShapesLayerTest");
+        layer = TestLayers.createEmptyShapesLayer(comp, "test");
         comp.addLayerWithoutUI(layer);
         View view = comp.getView();
         Tools.SHAPES.setSelectedType(ShapeType.RECTANGLE);
@@ -83,7 +81,7 @@ class ShapesLayerTest {
         assertBoxIsAtOrigPosition(layer.getTransformBox());
         comp.addLayerWithoutUI(layer.copy(CopyOptions.duplicateLayer(), comp));
 
-        Composition smallComp = TestHelper.resize(comp, 10, 5);
+        Composition smallComp = TestUtils.resize(comp, 10, 5);
 
         ShapesLayer smallLayer1 = (ShapesLayer) smallComp.getLayer(0);
         ShapesLayer smallLayer2 = (ShapesLayer) smallComp.getLayer(1);
@@ -91,7 +89,7 @@ class ShapesLayerTest {
         assertBoxIsAtHalfSizePosition(smallLayer2.getTransformBox());
 
         // resize back to the original size
-        Composition bigComp = TestHelper.resize(smallComp, TestHelper.TEST_WIDTH, TestHelper.TEST_HEIGHT);
+        Composition bigComp = TestUtils.resize(smallComp, TestComps.WIDTH, TestComps.HEIGHT);
         ShapesLayer bigLayer1 = (ShapesLayer) bigComp.getLayer(0);
         ShapesLayer bigLayer2 = (ShapesLayer) bigComp.getLayer(1);
         assertBoxIsAtOrigPosition(bigLayer1.getTransformBox());

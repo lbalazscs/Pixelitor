@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -19,7 +19,8 @@ package pixelitor.layers;
 
 import org.junit.jupiter.api.*;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.utils.MockFilter;
 
 @DisplayName("Adjustment layer tests")
@@ -30,13 +31,13 @@ class AdjustmentLayerTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
         filter = new MockFilter("Filter");
-        Composition comp = TestHelper.createComp("AdjustmentLayerTest", 1, false, true);
+        Composition comp = TestComps.createComp("AdjustmentLayerTest", 1, false, true);
         layer = new AdjustmentLayer(comp, "adjustment", filter);
         comp.addLayerWithoutUI(layer);
         comp.getCompositeImage();

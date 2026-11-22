@@ -18,7 +18,7 @@
 package pixelitor.filters;
 
 import org.junit.jupiter.api.*;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 import pixelitor.filters.util.FilterAction;
 import pixelitor.filters.util.Filters;
 
@@ -34,7 +34,7 @@ class RandomFilterSourceTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
 
         // generate mock filters with the names "A", "B", ... "Z"
         //noinspection CharacterComparison

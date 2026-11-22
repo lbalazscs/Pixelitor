@@ -26,14 +26,10 @@ import org.assertj.swing.finder.JOptionPaneFinder;
 import org.assertj.swing.finder.WindowFinder;
 import org.assertj.swing.fixture.*;
 import org.assertj.swing.launcher.ApplicationLauncher;
-import org.assertj.swing.timing.Condition;
-import org.assertj.swing.timing.Pause;
-import org.assertj.swing.timing.Timeout;
 import pixelitor.Composition;
 import pixelitor.Views;
 import pixelitor.colors.FgBgColorSelector;
 import pixelitor.gui.GUIText;
-import pixelitor.gui.GlobalEvents;
 import pixelitor.gui.ImageArea;
 import pixelitor.gui.PixelitorWindow;
 import pixelitor.gui.utils.GUIUtils;
@@ -81,10 +77,11 @@ import static pixelitor.utils.Threads.calledOutsideEDT;
 import static pixelitor.utils.Utils.toPercentage;
 
 /**
- * A utility class for running Pixelitor with AssertJ-Swing based tests.
+ * Launches Pixelitor and drives it with AssertJ-Swing: finds GUI components,
+ * runs commands and verifies the undo/redo of the resulting history edits.
  */
 public class AppRunner {
-    public static final int DEFAULT_ROBOT_DELAY = 50; // millis
+    public static final int DEFAULT_ROBOT_DELAY = 60; // millis
     private static final int SLOW_ROBOT_DELAY = 300; // millis
     private static final int APP_START_TIMEOUT = 30; // seconds
 
@@ -94,6 +91,12 @@ public class AppRunner {
         DateTimeFormatter.ofPattern("HH:mm:ss");
 
     private static boolean newImageValidationTested = false;
+
+    private static final int NO_TARGET_HEIGHT = -1;
+
+    // the text layer dialog is opened alternately with the keyboard
+    // shortcut and with the menu, so that test runs are reproducible
+    private boolean editTextWithShortcutNext = false;
 
     private final Robot robot;
     private final Mouse mouse;
@@ -107,6 +110,10 @@ public class AppRunner {
     private HistoryChecker historyChecker;
     private final File svgOutputDir;
 
+    public AppRunner(HistoryChecker historyChecker, Consumer<String> logger) {
+        this(historyChecker, logger, null, null);
+    }
+
     public AppRunner(HistoryChecker historyChecker, Consumer<String> logger,
                      File inputDir, File svgOutputDir, String... fileNames) {
         this.historyChecker = historyChecker;
@@ -115,16 +122,7 @@ public class AppRunner {
 
         History.setChecker(historyChecker);
 
-        // convert filenames to full paths
-        String[] filePaths = Stream.of(fileNames)
-            .map(fileName -> new File(inputDir, fileName).getPath())
-            .toArray(String[]::new);
-
-        ApplicationLauncher
-            .application("pixelitor.Pixelitor")
-            .withArgs(filePaths)
-            .start();
-
+        launchApp(inputDir, fileNames);
         rememberInitialSettings();
 
         pw = WindowFinder.findFrame(PixelitorWindow.class)
@@ -134,22 +132,7 @@ public class AppRunner {
         keyboard = new Keyboard(pw, robot, this, historyChecker, logger);
         layersContainer = new LayersContainerFixture(robot);
 
-        if (!pw.target().isActive()) {
-            pw.target().requestFocus();
-        }
-
-        if (Language.getActive() != Language.ENGLISH) {
-            throw new IllegalStateException("language is " + Language.getActive());
-        }
-        if (EDT.call(() -> ImageArea.isActiveMode(ImageArea.Mode.FRAMES))) {
-            EDT.run(ImageArea::toggleUI);
-        }
-
-        // initialize the AWT native picker here, if it is used
-        boolean nativeChoosers = EDT.call(FileChoosers::useNativeDialogs);
-        if (nativeChoosers) {
-            EDT.run(() -> FileChoosers.setUseNativeDialogs(false));
-        }
+        prepareAppForTesting();
 
         if (fileNames.length > 0) {
             waitForImageLoading(fileNames.length);
@@ -159,13 +142,39 @@ public class AppRunner {
         runMenuCommand("Reset Workspace");
     }
 
+    private static void launchApp(File inputDir, String[] fileNames) {
+        String[] filePaths = Stream.of(fileNames)
+            .map(fileName -> new File(inputDir, fileName).getPath())
+            .toArray(String[]::new);
+
+        ApplicationLauncher
+            .application("pixelitor.Pixelitor")
+            .withArgs(filePaths)
+            .start();
+    }
+
+    private void prepareAppForTesting() {
+        if (!pw.target().isActive()) {
+            pw.target().requestFocus();
+        }
+
+        if (Language.getActive() != Language.ENGLISH) {
+            throw new IllegalStateException("language is " + Language.getActive());
+        }
+
+        // the tests expect the tabbed UI, not internal frames
+        if (EDT.call(() -> ImageArea.isActiveMode(ImageArea.Mode.FRAMES))) {
+            EDT.run(ImageArea::toggleUI);
+        }
+
+        // AssertJ-Swing can't drive native file dialogs
+        if (EDT.call(FileChoosers::useNativeDialogs)) {
+            EDT.run(() -> FileChoosers.setUseNativeDialogs(false));
+        }
+    }
+
     private static void waitForImageLoading(int numImages) {
-        Pause.pause(new Condition(numImages + " images are opened") {
-            @Override
-            public boolean test() {
-                return EDT.call(Views::getNumViews) == numImages;
-            }
-        }, Timeout.timeout(5, SECONDS));
+        waitUntil(numImages + " images are opened", 5, () -> EDT.getNumViews() == numImages);
     }
 
     public void runTests(Runnable tests) {
@@ -180,7 +189,7 @@ public class AppRunner {
 
     public void configureRobotDelay() {
         // for example -Drobot.delay.millis=500 could be added to
-        // the command line to slow it down
+        // the command line to slow it down for debugging
         String customDelay = System.getProperty("robot.delay.millis");
         int delayMs = customDelay != null ?
             Integer.parseInt(customDelay) :
@@ -299,32 +308,30 @@ public class AppRunner {
     }
 
     public void createNewImage(int width, int height, String name) {
-        runMenuCommand("New Image...");
+        int numViewsBefore = EDT.getNumViews();
 
+        runMenuCommand("New Image...");
         var dialog = findDialogByTitle("New Image");
         if (name != null) {
             dialog.textBox("nameTF").deleteText().enterText(name);
         }
         dialog.textBox("widthTF").deleteText().enterText(String.valueOf(width));
 
-        if (!newImageValidationTested && Math.random() < 0.1) {
+        if (!newImageValidationTested) {
+            // an invalid height must be rejected with an error dialog
             dialog.textBox("heightTF").deleteText().enterText("e");
-
-            // try to accept the dialog
             dialog.button("ok").click();
             expectAndCloseErrorDialog();
-
             newImageValidationTested = true;
         }
 
         dialog.textBox("heightTF").deleteText().enterText(String.valueOf(height));
-
-        // try again
         dialog.button("ok").click();
-        Utils.sleep(1, SECONDS);
 
-        // this time the dialog should close
+        waitUntil("the new image is opened", 5,
+            () -> EDT.getNumViews() == numViewsBefore + 1);
         dialog.requireNotVisible();
+        robot.waitForIdle(); // let the new view finish its layout
 
         String activeCompName = EDT.queryActiveComp(Composition::getName);
         if (name != null) {
@@ -332,7 +339,7 @@ public class AppRunner {
         } else {
             assertThat(activeCompName).startsWith("Untitled");
         }
-        assert !EDT.queryActiveComp(Composition::isDirty);
+        assertThat(EDT.queryActiveComp(Composition::isDirty)).isFalse();
 
         mouse.updateCanvasBounds();
         EDT.assertNumLayersInActiveHolderIs(1);
@@ -457,42 +464,33 @@ public class AppRunner {
     }
 
     public void waitForProgressMonitorEnd() {
-        Utils.sleep(2, SECONDS); // wait until progress monitor comes up
+        Utils.sleep(2, SECONDS); // wait until the progress monitor comes up
 
-        boolean dialogVisible = true;
-        while (dialogVisible) {
-            Utils.sleep(1, SECONDS);
-            try {
-                findDialogByTitle("Progress...");
-            } catch (Exception e) {
-                dialogVisible = false;
-            }
-        }
+        waitUntil("the progress monitor is closed", 300,
+            () -> !isDialogShowing("Progress..."));
 
         // even when the dialog is no longer visible, the
         // async saving of the last file might be still running
-        Pause.pause(new Condition("finished writing") {
-            @Override
-            public boolean test() {
-                return !EDT.call(IOTasks::hasActiveWrites);
-            }
-        }, Timeout.timeout(5, SECONDS));
+        waitUntil("finished writing", 5, () -> !EDT.call(IOTasks::hasActiveWrites));
+    }
+
+    private boolean isDialogShowing(String title) {
+        return !robot.finder().findAll(dialogMatcher(title::equals)).isEmpty();
     }
 
     public void closeCurrentView(ExpectConfirmation expectConfirmation) {
-        boolean unsaved = EDT.queryActiveComp(Composition::hasUnsavedChanges);
-
-        // verify that the expectation of a confirmation dialog matches the actual unsaved state
-        if (unsaved && expectConfirmation == ExpectConfirmation.NO
-            || !unsaved && expectConfirmation == ExpectConfirmation.YES) {
-            throw new IllegalStateException("unsaved = " + unsaved + ", expectConfirmation = " + expectConfirmation);
-        }
-
+        boolean hasUnsavedChanges = EDT.queryActiveComp(Composition::hasUnsavedChanges);
         boolean expectDialog = switch (expectConfirmation) {
             case YES -> true;
             case NO -> false;
-            case UNKNOWN -> unsaved;
+            case UNKNOWN -> hasUnsavedChanges;
         };
+
+        // fail early if the caller's expectation doesn't match the actual state
+        if (expectDialog != hasUnsavedChanges) {
+            throw new IllegalStateException("unsaved changes = " + hasUnsavedChanges
+                + ", expectConfirmation = " + expectConfirmation);
+        }
 
         runMenuCommand("Close");
 
@@ -520,7 +518,7 @@ public class AppRunner {
     }
 
     public void resize(int targetWidth) {
-        resize(targetWidth, -1);
+        resize(targetWidth, NO_TARGET_HEIGHT);
     }
 
     public void resize(int targetWidth, int targetHeight) {
@@ -531,10 +529,9 @@ public class AppRunner {
             .deleteText()
             .enterText(String.valueOf(targetWidth));
 
-        if (targetHeight == -1) {
-            // no target height was given, rely on "constrain proportions"
-        } else {
-            // disable constrain proportions
+        if (targetHeight != NO_TARGET_HEIGHT) {
+            // without a target height the "constrain proportions" setting
+            // determines it; otherwise it must be unchecked to set both
             dialog.checkBox().uncheck();
 
             dialog.textBox("heightTF")
@@ -545,13 +542,8 @@ public class AppRunner {
         dialog.button("ok").click();
         dialog.requireNotVisible();
 
-        Pause.pause(new Condition("comp was resized") {
-            @Override
-            public boolean test() {
-                Composition comp = EDT.getActiveComp();
-                return comp.getCanvasWidth() == targetWidth;
-            }
-        }, Timeout.timeout(5, SECONDS));
+        waitUntil("comp was resized", 5,
+            () -> EDT.queryActiveComp(Composition::getCanvasWidth) == targetWidth);
 
         keyboard.undoRedo("Resize");
     }
@@ -607,17 +599,10 @@ public class AppRunner {
     }
 
     private JMenuItemFixture findMenuItemByText(String guiName) {
-        return new JMenuItemFixture(robot, robot.finder().find(new GenericTypeMatcher<>(JMenuItem.class) {
-            @Override
-            protected boolean isMatching(JMenuItem menuItem) {
-                return guiName.equals(menuItem.getText());
-            }
-
-            @Override
-            public String toString() {
-                return "Matcher for menu item, text = " + guiName;
-            }
-        }));
+        JMenuItem menuItem = robot.finder().find(matching(JMenuItem.class,
+            "menu item with text = " + guiName,
+            item -> guiName.equals(item.getText())));
+        return new JMenuItemFixture(robot, menuItem);
     }
 
     public DialogFixture findFilterDialog() {
@@ -627,23 +612,18 @@ public class AppRunner {
     }
 
     public DialogFixture findDialogByTitle(String title) {
-        return findDialogByTitle(s -> s.equals(title));
+        return findDialogByTitle(title::equals);
     }
 
     DialogFixture findDialogByTitle(Predicate<String> condition) {
-        return new DialogFixture(robot, robot.finder().find(new GenericTypeMatcher<>(JDialog.class) {
-            @Override
-            protected boolean isMatching(JDialog dialog) {
-                // the visible condition is necessary because otherwise it
-                // finds dialogs that were not disposed, but only hidden
-                return condition.test(dialog.getTitle()) && dialog.isVisible();
-            }
+        return new DialogFixture(robot, robot.finder().find(dialogMatcher(condition)));
+    }
 
-            @Override
-            public String toString() {
-                return "Matcher for JDialogs";
-            }
-        }));
+    private static GenericTypeMatcher<JDialog> dialogMatcher(Predicate<String> titleCondition) {
+        // the visible condition is necessary because otherwise it
+        // finds dialogs that were not disposed, but only hidden
+        return matching(JDialog.class, "visible dialog matching the title condition",
+            dialog -> dialog.isVisible() && titleCondition.test(dialog.getTitle()));
     }
 
     public JOptionPaneFixture findJOptionPane(String expectedTitle) {
@@ -689,6 +669,7 @@ public class AppRunner {
 
     public void setMaskViewModeViaRightClick(String layerName, MaskViewMode maskViewMode) {
         clickMaskPopup(layerName, maskViewMode.toString());
+        EDT.assertMaskViewModeIs(maskViewMode);
     }
 
     public void deleteMaskViaRightClick(String layerName, boolean undo) {
@@ -750,6 +731,10 @@ public class AppRunner {
 
     public void activateLayer(String layerName) {
         findLayerIconByLayerName(layerName).click();
+    }
+
+    public void runFilterWithDialog(String name, Consumer<DialogFixture> customizer) {
+        runFilterWithDialog(name, FilterOptions.NONE, false, customizer);
     }
 
     public void runFilterWithDialog(String name, FilterOptions options, boolean testPresets,
@@ -866,11 +851,9 @@ public class AppRunner {
     private void undoRedoNewLayer(int numLayersBefore, String editName) {
         EDT.assertNumLayersInActiveHolderIs(numLayersBefore + 1);
 
-        keyboard.undo(editName);
-        EDT.assertNumLayersInActiveHolderIs(numLayersBefore);
-
-        keyboard.redo(editName);
-        EDT.assertNumLayersInActiveHolderIs(numLayersBefore + 1);
+        keyboard.undoRedo(editName,
+            () -> EDT.assertNumLayersInActiveHolderIs(numLayersBefore),
+            () -> EDT.assertNumLayersInActiveHolderIs(numLayersBefore + 1));
     }
 
     public void mergeDown() {
@@ -879,11 +862,9 @@ public class AppRunner {
         runMenuCommand("Merge Down");
         EDT.assertNumLayersInActiveHolderIs(numLayersBefore - 1);
 
-        keyboard.undo("Merge Down");
-        EDT.assertNumLayersInActiveHolderIs(numLayersBefore);
-
-        keyboard.redo("Merge Down");
-        EDT.assertNumLayersInActiveHolderIs(numLayersBefore - 1);
+        keyboard.undoRedo("Merge Down",
+            () -> EDT.assertNumLayersInActiveHolderIs(numLayersBefore),
+            () -> EDT.assertNumLayersInActiveHolderIs(numLayersBefore - 1));
     }
 
     public void addEmptyImageLayer(boolean addBelow) {
@@ -921,7 +902,9 @@ public class AppRunner {
     }
 
     public void editTextLayer(Consumer<DialogFixture> customizer) {
-        boolean useKeyboard = Math.random() > 0.5;
+        boolean useKeyboard = editTextWithShortcutNext;
+        editTextWithShortcutNext = !editTextWithShortcutNext;
+
         if (useKeyboard) {
             // press Ctrl-T
             pw.pressKey(VK_CONTROL).pressKey(VK_T);
@@ -936,7 +919,7 @@ public class AppRunner {
             dialog.releaseKey(VK_T).releaseKey(VK_CONTROL);
         }
 
-        GlobalEvents.assertModalDialogNestingIs(1);
+        EDT.assertModalDialogNestingIs(1);
 
         customizer.accept(dialog);
 
@@ -1048,9 +1031,9 @@ public class AppRunner {
     }
 
     public void addAdjustmentLayer(String filterName, Consumer<DialogFixture> customizer) {
-        if (historyChecker != null) {
-            historyChecker.setMaxUntestedEdits(2);
-        }
+        // the filter change is registered while the "New Adjustment Layer"
+        // edit is still untested, so one extra untested edit must be allowed
+        setMaxUntestedEdits(2);
 
         pw.button("addAdjLayer").click();
         JPopupMenuFixture popup = new JPopupMenuFixture(robot, robot.findActivePopupMenu());
@@ -1063,9 +1046,7 @@ public class AppRunner {
         keyboard.undoRedo("New Adjustment Layer");
         keyboard.redo(filterName + " Changed");
 
-        if (historyChecker != null) {
-            historyChecker.setMaxUntestedEdits(1);
-        }
+        setMaxUntestedEdits(1);
     }
 
     public void changeLayerBlendingMode(BlendingMode blendingMode) {

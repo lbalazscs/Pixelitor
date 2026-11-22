@@ -41,6 +41,7 @@ import pixelitor.tools.transform.TransformBox;
 import pixelitor.tools.util.DraggablePoint;
 
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.Point;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -52,8 +53,13 @@ import static pixelitor.assertions.PixelitorAssertions.assertThat;
 /**
  * Utility methods to execute queries, actions and assertions
  * on the Event Dispatch Thread (EDT).
+ * <p>
+ * The model objects returned by the {@code getXxx} methods (compositions,
+ * layers, selections, ...) belong to the EDT. Outside of it they should
+ * only be used for identity checks; everything else should go through
+ * the {@code query...} methods.
  */
-public class EDT {
+public final class EDT {
     private EDT() {
     }
 
@@ -163,12 +169,22 @@ public class EDT {
         assertThat(actual).isSameAs(expected);
     }
 
+    public static boolean isActiveTool(Tool tool) {
+        return call(Tools::getActive) == tool;
+    }
+
     /**
      * Asserts that the names of all open compositions match the given names in order.
      */
     public static void assertOpenCompNamesAre(String... expectedNames) {
         List<String> actual = call(Views::getOpenCompNames);
         assertThat(actual).containsExactly(expectedNames);
+    }
+
+    public static void assertActiveCompNameIs(String expected) {
+        assertThat(getActiveCompName())
+            .as("active composition name")
+            .isEqualTo(expected);
     }
 
     public static String getActiveCompName() {
@@ -245,8 +261,9 @@ public class EDT {
     }
 
     public static void assertNumViewsIs(int expected) {
-        int actual = call(Views::getNumViews);
-        assertThat(actual).isEqualTo(expected);
+        assertThat(getNumViews())
+            .as("number of views")
+            .isEqualTo(expected);
     }
 
     public static int getNumLayersInActiveHolder() {
@@ -254,8 +271,9 @@ public class EDT {
     }
 
     public static void assertNumLayersInActiveHolderIs(int expected) {
-        Integer found = call(Views::getNumLayersInActiveHolder);
-        assertThat(found).isEqualTo(expected);
+        assertThat(getNumLayersInActiveHolder())
+            .as("number of layers in the active holder")
+            .isEqualTo(expected);
     }
 
     public static void assertShapesToolStateIs(DragToolState expected) {
@@ -271,14 +289,17 @@ public class EDT {
      * Returns the given property of the layer with the given name in the active composition.
      */
     public static <T> T queryLayerWithName(String layerName, Function<Layer, T> fun) {
-        return call(() ->
-            fun.apply(Views.findFirstLayerWhere(layer ->
-                layer.getName().equals(layerName), false)));
+        return call(() -> {
+            Layer found = Views.findFirstLayerWhere(
+                layer -> layer.getName().equals(layerName), false);
+            assertThat(found).as("layer named '%s'", layerName).isNotNull();
+            return fun.apply(found);
+        });
     }
 
     public static void assertActiveLayerTypeIs(Class<? extends Layer> expected) {
         Class<? extends Layer> actual = queryActiveLayer(Layer::getClass);
-        assertThat(actual).isEqualTo(expected);
+        assertThat(actual).as("type of the active layer").isEqualTo(expected);
     }
 
     public static boolean activeLayerHasMask() {
@@ -328,12 +349,27 @@ public class EDT {
             .hasSize(expectedWidth, expectedHeight);
     }
 
+    public static void assertCanvasSizeIs(Dimension expected) {
+        assertCanvasSizeIs(expected.width, expected.height);
+    }
+
+    /**
+     * Returns the size of the active composition's canvas as a snapshot.
+     */
+    public static Dimension getActiveCanvasSize() {
+        return queryActiveComp(comp -> comp.getCanvas().getSize());
+    }
+
     public static int getModalDialogNesting() {
         return call(GlobalEvents::getModalDialogNesting);
     }
 
+    public static void assertModalDialogNestingIs(int expected) {
+        assertThat(getModalDialogNesting()).as("modal dialog nesting").isEqualTo(expected);
+    }
+
     public static void assertNoModalDialogs() {
-        assertThat(getModalDialogNesting()).isEqualTo(0);
+        assertModalDialogNestingIs(0);
     }
 
     /**
@@ -344,5 +380,11 @@ public class EDT {
             FgBgColors.setFgColor(fgColor);
             FgBgColors.setBgColor(bgColor);
         });
+    }
+
+    public static void assertActiveCompInvariants() {
+        assertThat(queryActiveComp(Composition::checkInvariants))
+            .withFailMessage("Composition invariants check failed")
+            .isTrue();
     }
 }

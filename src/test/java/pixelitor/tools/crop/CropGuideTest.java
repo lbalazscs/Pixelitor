@@ -19,7 +19,7 @@ package pixelitor.tools.crop;
 
 import org.junit.jupiter.api.*;
 import org.mockito.ArgumentMatcher;
-import pixelitor.TestHelper;
+import pixelitor.UnitTestEnv;
 import pixelitor.guides.GuidesRenderer;
 import pixelitor.utils.Geometry;
 
@@ -46,7 +46,7 @@ class CropGuideTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach

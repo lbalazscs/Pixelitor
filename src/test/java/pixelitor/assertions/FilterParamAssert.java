@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -26,7 +26,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * Custom AssertJ assertions for {@link FilterParam} objects.
  */
 public class FilterParamAssert<S extends FilterParamAssert<S, T>, T extends FilterParam> extends AbstractAssert<S, T> {
-    public FilterParamAssert(T actual, Class<S> selfType) {
+    public FilterParamAssert(T actual) {
+        super(actual, FilterParamAssert.class);
+    }
+
+    protected FilterParamAssert(T actual, Class<?> selfType) {
         super(actual, selfType);
     }
 

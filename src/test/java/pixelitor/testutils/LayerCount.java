@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -23,18 +23,28 @@ import pixelitor.Composition;
  * The number of layers required for different test scenarios in a composition.
  */
 public enum LayerCount {
-    ONE() {
+    ONE(1) {
         @Override
         public void configure(Composition comp) {
             // delete a layer to ensure only one layer remains
             comp.deleteLayer(comp.getActiveLayer(), false);
         }
-    }, TWO() {
+    }, TWO(2) {
         @Override
         public void configure(Composition comp) {
             // default composition starts with two layers, so no action needed
         }
     };
+
+    private final int count;
+
+    LayerCount(int count) {
+        this.count = count;
+    }
+
+    public int getCount() {
+        return count;
+    }
 
     /**
      * Configures the composition to have the required number of layers.

@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -18,7 +18,6 @@
 package pixelitor.testutils;
 
 import pixelitor.Composition;
-import pixelitor.TestHelper;
 
 import java.awt.Rectangle;
 
@@ -31,7 +30,7 @@ public enum WithSelection {
     YES {
         @Override
         public void configure(Composition comp) {
-            TestHelper.setSelection(comp, SELECTION_SHAPE);
+            comp.createSelectionFrom(SELECTION_SHAPE);
             assertThat(comp).selectionBoundsIs(SELECTION_SHAPE);
         }
     }, NO {
@@ -47,5 +46,9 @@ public enum WithSelection {
 
     public boolean isTrue() {
         return this == YES;
+    }
+
+    public boolean isFalse() {
+        return this == NO;
     }
 }

@@ -1,5 +1,5 @@
 /*
- * Copyright 2025 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -19,7 +19,8 @@ package pixelitor.layers;
 
 import org.junit.jupiter.api.*;
 import pixelitor.Composition;
-import pixelitor.TestHelper;
+import pixelitor.TestComps;
+import pixelitor.UnitTestEnv;
 import pixelitor.colors.Colors;
 import pixelitor.history.History;
 import pixelitor.utils.ImageUtils;
@@ -36,13 +37,13 @@ class SmartObjectTest {
 
     @BeforeAll
     static void beforeAllTests() {
-        TestHelper.setUnitTestingMode();
+        UnitTestEnv.init();
     }
 
     @BeforeEach
     void beforeEachTest() {
-        Composition content = TestHelper.createComp("SmartObjectTest Content", 1, false, true);
-        Composition comp = TestHelper.createEmptyComp("SmartObjectTest");
+        Composition content = TestComps.createComp("SmartObjectTest Content", 1, false, true);
+        Composition comp = TestComps.createEmptyComp("SmartObjectTest");
         smartObject = new SmartObject(comp, content);
         comp.addLayerWithoutUI(smartObject);
 
@@ -53,13 +54,13 @@ class SmartObjectTest {
     void shallowDuplicate_shouldCreateCloneWithSharedContent() {
         Composition comp = smartObject.getComp();
         assertThat(comp)
-            .numLayersIs(1)
+            .hasNumLayers(1)
             .typeOfLayerNIs(0, SmartObject.class);
 
         comp.shallowDuplicate(smartObject);
 
         assertThat(comp)
-            .numLayersIs(2)
+            .hasNumLayers(2)
             .typeOfLayerNIs(0, SmartObject.class)
             .typeOfLayerNIs(1, SmartObject.class);
         Composition firstContent = ((SmartObject) comp.getLayer(0)).getContent();
@@ -67,10 +68,10 @@ class SmartObjectTest {
         assertThat(firstContent).isSameAs(secondContent);
 
         History.undo("Clone");
-        assertThat(comp).numLayersIs(1);
+        assertThat(comp).hasNumLayers(1);
 
         History.redo("Clone");
-        assertThat(comp).numLayersIs(2);
+        assertThat(comp).hasNumLayers(2);
     }
 
     @Test
