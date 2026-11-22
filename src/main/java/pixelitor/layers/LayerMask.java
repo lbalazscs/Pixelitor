@@ -35,6 +35,7 @@ import java.awt.image.ColorModel;
 import java.awt.image.IndexColorModel;
 import java.awt.image.WritableRaster;
 import java.io.Serial;
+import java.util.function.IntUnaryOperator;
 
 import static java.awt.AlphaComposite.DstIn;
 import static java.awt.image.BufferedImage.TYPE_BYTE_GRAY;
@@ -48,13 +49,27 @@ public class LayerMask extends ImageLayer {
     @Serial
     private static final long serialVersionUID = 1L;
 
+    private static final byte[] IDENTITY_LOOKUP = createLookup(i -> i);
+    private static final byte[] INVERTED_LOOKUP = createLookup(i -> 255 - i);
+    private static final byte[] ZERO_LOOKUP = new byte[256];
+
     // a color model that interprets the grayscale pixel data as transparency
-    public static final ColorModel TRANSPARENCY_COLOR_MODEL;
+    public static final ColorModel TRANSPARENCY_COLOR_MODEL = new IndexColorModel(
+        8, 256, IDENTITY_LOOKUP, IDENTITY_LOOKUP, IDENTITY_LOOKUP, IDENTITY_LOOKUP);
 
     // a color model that interprets the grayscale pixel data as a rubylith overlay
-    public static final ColorModel RUBYLITH_COLOR_MODEL;
+    public static final ColorModel RUBYLITH_COLOR_MODEL = new IndexColorModel(
+        8, 256, INVERTED_LOOKUP, ZERO_LOOKUP, ZERO_LOOKUP, INVERTED_LOOKUP);
 
-    private transient BufferedImage transparencyImage;
+    public static final Composite RUBYLITH_COMPOSITE = AlphaComposite.SrcOver.derive(0.5f);
+
+    private static byte[] createLookup(IntUnaryOperator mapping) {
+        byte[] lookup = new byte[256];
+        for (int i = 0; i < 256; i++) {
+            lookup[i] = (byte) mapping.applyAsInt(i);
+        }
+        return lookup;
+    }
 
     // the owner (parent) layer of this mask
     private Layer owner;
@@ -62,33 +77,9 @@ public class LayerMask extends ImageLayer {
     // whether the mask is linked to its owner layer (moves together).
     private boolean linked = true;
 
-    static {
-        // initialize the transparency color model
-        byte[] identityLookup = new byte[256];
-        for (int i = 0; i < 256; i++) {
-            identityLookup[i] = (byte) i;
-        }
-        TRANSPARENCY_COLOR_MODEL = new IndexColorModel(8, 256,
-            identityLookup,  // red
-            identityLookup,  // green
-            identityLookup,  // blue
-            identityLookup); // alpha
-
-        // initialize the rubylith color model
-        byte[] invertedLookup = new byte[256];
-        for (int i = 0; i < 256; i++) {
-            invertedLookup[i] = (byte) (255 - i);
-        }
-        byte[] zeroLookup = new byte[256]; // all zeros for green and blue
-
-        RUBYLITH_COLOR_MODEL = new IndexColorModel(8, 256,
-            invertedLookup,  // red
-            zeroLookup,   // green
-            zeroLookup,   // blue
-            invertedLookup); // alpha
-    }
-
-    public static final Composite RUBYLITH_COMPOSITE = AlphaComposite.SrcOver.derive(0.5f);
+    // assigned during the super constructor (and in ImageLayer.readObject) via
+    // imageRefChanged(), so this field must not have an initializer
+    private transient BufferedImage transparencyImage;
 
     public LayerMask(Composition comp, BufferedImage bwImage,
                      Layer owner, int tx, int ty) {
@@ -143,14 +134,16 @@ public class LayerMask extends ImageLayer {
      * Paints the mask as a rubylith overlay.
      */
     public void paintAsRubylith(Graphics2D g) {
-        Composite origComposite = g.getComposite();
-        WritableRaster raster = getVisibleImage().getRaster();
         var rubylithImage = new BufferedImage(RUBYLITH_COLOR_MODEL,
-            raster, false, null);
+            getVisibleImage().getRaster(), false, null);
+
+        Composite origComposite = g.getComposite();
         g.setComposite(RUBYLITH_COMPOSITE);
-//        g.drawImage(rubylithImage, getTx(), getTy(), null);
-        ImageUtils.drawImageVisiblePart(g, rubylithImage, getTx(), getTy());
-        g.setComposite(origComposite);
+        try {
+            ImageUtils.drawImageVisiblePart(g, rubylithImage, getTx(), getTy());
+        } finally {
+            g.setComposite(origComposite);
+        }
     }
 
     @Override

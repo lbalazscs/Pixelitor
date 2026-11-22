@@ -23,6 +23,7 @@ import org.junit.jupiter.params.ParameterizedClass;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import pixelitor.*;
+import pixelitor.compactions.CropConfig;
 import pixelitor.compactions.Outsets;
 import pixelitor.history.ContentLayerMoveEdit;
 import pixelitor.history.History;
@@ -322,7 +323,7 @@ class ImageLayerTest {
         Rectangle cropRect = new Rectangle(3, 3, 5, 5);
 
         // when
-        layer.crop(cropRect, true, false);
+        doCrop(cropRect, true, false);
 
         // then
         // intersect because growing is disabled
@@ -341,7 +342,7 @@ class ImageLayerTest {
         Rectangle cropRect = new Rectangle(3, 3, 50, 50);
 
         // when
-        layer.crop(cropRect, true, true);
+        doCrop(cropRect, true, true);
 
         // then
         checkLayerAfterCrop(0, 0,
@@ -358,7 +359,7 @@ class ImageLayerTest {
         Rectangle cropRect = new Rectangle(3, 4, 50, 50);
 
         // when
-        layer.crop(cropRect, false, false);
+        doCrop(cropRect, false, false);
 
         // then
         // intersect because growing is disabled
@@ -377,7 +378,7 @@ class ImageLayerTest {
         Rectangle cropRect = new Rectangle(3, 4, 50, 50);
 
         // when
-        layer.crop(cropRect, false, true);
+        doCrop(cropRect, false, true);
 
         // then
         checkLayerAfterCrop(tx - 3, ty - 4,
@@ -394,7 +395,7 @@ class ImageLayerTest {
         Rectangle cropRect = new Rectangle(-10, 3, 20, 3);
 
         // when
-        layer.crop(cropRect, false, true);
+        doCrop(cropRect, false, true);
 
         // then
         checkLayerAfterCrop(0, -3 + ty,
@@ -411,11 +412,15 @@ class ImageLayerTest {
         Rectangle cropRect = new Rectangle(8, 5, 4, 10);
 
         // when
-        layer.crop(cropRect, false, true);
+        doCrop(cropRect, false, true);
 
         // then
         checkLayerAfterCrop(-8 + tx, -5 + ty,
             20 - tx, 15 - ty, cropRect);
+    }
+
+    void doCrop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
+        layer.crop(cropRect, new CropConfig(false, allowGrowing, deleteCropped, false));
     }
 
     private void checkLayerAfterCrop(int expectedTx, int expectedTy,

@@ -314,19 +314,24 @@ class LayerTest {
 
     @Test
     void resizing() {
-        Dimension origSize = layer.getComp().getCanvas().getSize();
+        Dimension origSize = comp.getCanvas().getSize();
 
-        // there is not much to assert because resizing is
-        // normally handled at the Composition level
-        layer.resize(origSize).join();
-        layer.resize(new Dimension(30, 25)).join();
-        layer.resize(new Dimension(25, 30)).join();
-        layer.resize(new Dimension(10, 1)).join();
-        layer.resize(new Dimension(1, 10)).join();
-        layer.resize(origSize).join();
+        // resizing is normally handled at the Composition level, so the
+        // canvas must be updated together with the layer between resizes
+        resizeLayerAndCanvas(origSize);
+        resizeLayerAndCanvas(new Dimension(30, 25));
+        resizeLayerAndCanvas(new Dimension(25, 30));
+        resizeLayerAndCanvas(new Dimension(10, 1));
+        resizeLayerAndCanvas(new Dimension(1, 10));
+        resizeLayerAndCanvas(origSize);
 
         History.assertNumEditsIs(0);
         iconChecker.verifyUpdateCounts(0, 0);
+    }
+
+    private void resizeLayerAndCanvas(Dimension newSize) {
+        layer.resize(newSize).join();
+        comp.getCanvas().resize(newSize.width, newSize.height, comp.getView(), false);
     }
 
     @Test

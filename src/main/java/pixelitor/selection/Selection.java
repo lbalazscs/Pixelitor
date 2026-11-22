@@ -18,12 +18,8 @@
 package pixelitor.selection;
 
 import pixelitor.AppMode;
-import pixelitor.Composition;
 import pixelitor.gui.View;
-import pixelitor.history.DeselectEdit;
-import pixelitor.history.History;
 import pixelitor.history.PixelitorEdit;
-import pixelitor.history.SelectionShapeChangeEdit;
 import pixelitor.tools.move.MoveMode;
 import pixelitor.tools.transform.Transformable;
 import pixelitor.tools.util.ArrowKey;
@@ -47,7 +43,10 @@ import static java.awt.Color.WHITE;
 public class Selection implements Transformable {
     private static final double LINE_WIDTH = 1.0;
     private static final float DASH_LENGTH = 4.0f;
+
+    // phase of the marching ants dash pattern in screen pixels, in [0, 2 * DASH_LENGTH)
     private float dashPhase;
+
     private Timer marchingAntsTimer;
 
     // the shape of the selection, in image-space coordinates relative to the canvas
@@ -119,7 +118,7 @@ public class Selection implements Transformable {
         }
 
         marchingAntsTimer = new Timer(100, _ -> {
-            dashPhase += 1.0f / (float) view.getZoomScale();
+            dashPhase = (dashPhase + 1.0f) % (2 * DASH_LENGTH);
             view.repaint();
         });
         marchingAntsTimer.start();
@@ -157,12 +156,13 @@ public class Selection implements Transformable {
 
         float scaledDash = (float) (DASH_LENGTH / viewScale);
         float[] dash = {scaledDash, scaledDash};
+        float scaledPhase = (float) (dashPhase / viewScale);
 
         // draw white dashes
-        drawDashes(g, WHITE, lineWidth, dash, dashPhase);
+        drawDashes(g, WHITE, lineWidth, dash, scaledPhase);
 
         // draw black dashes offset by one dash (half of the pattern period)
-        float blackPhase = dashPhase + scaledDash;
+        float blackPhase = scaledPhase + scaledDash;
         drawDashes(g, BLACK, lineWidth, dash, blackPhase);
 
         // restore original stroke
@@ -193,6 +193,9 @@ public class Selection implements Transformable {
 
     public void setShape(Shape newShape) {
         shape = newShape;
+        if (view != null) {
+            view.repaint(); // don't wait for the marching-ants timer
+        }
         assert checkInvariants();
     }
 
@@ -226,20 +229,8 @@ public class Selection implements Transformable {
     private void transformAndAddHistory(String editName, AffineTransform at) {
         assert checkInvariants();
 
-        Composition comp = view.getComp();
-        Shape backupShape = shape;
-
-        Shape newShape = at.createTransformedShape(shape);
-        newShape = comp.clipToCanvasBounds(newShape);
-
-        if (newShape.getBounds().isEmpty()) {
-            // the selection moved entirely off the canvas
-            comp.deselect(true);
-        } else {
-            shape = newShape;
-            History.add(new SelectionShapeChangeEdit(
-                editName, comp, backupShape));
-        }
+        Shape newShape = transformShape(shape, at);
+        view.getComp().getSelectionState().changeShape(newShape, editName, true);
     }
 
     /**
@@ -247,7 +238,22 @@ public class Selection implements Transformable {
      */
     public void transform(AffineTransform at) {
         assert checkInvariants();
-        shape = at.createTransformedShape(shape);
+        shape = transformShape(shape, at);
+    }
+
+    private static Shape transformShape(Shape s, AffineTransform at) {
+        if (at.isIdentity()) {
+            return s;
+        }
+        // preserve Rectangle2D type if possible
+        if (s instanceof Rectangle2D rect && (at.getType() & ~AffineTransform.TYPE_TRANSLATION) == 0) {
+            return new Rectangle2D.Double(
+                rect.getX() + at.getTranslateX(),
+                rect.getY() + at.getTranslateY(),
+                rect.getWidth(),
+                rect.getHeight());
+        }
+        return at.createTransformedShape(s);
     }
 
     public boolean isHidden() {
@@ -318,7 +324,7 @@ public class Selection implements Transformable {
     }
 
     /**
-     * Prepares for a drag operation by backing up the current shape.
+     * Prepares for a transformation session by backing up the current shape.
      */
     @Override
     public void prepareForTransform() {
@@ -344,11 +350,11 @@ public class Selection implements Transformable {
         assert checkInvariants();
         assert shapeBeforeTransform != null;
 
-        if (shapeBeforeTransform instanceof Rectangle2D startRect) {
+        if (shapeBeforeTransform instanceof Rectangle2D origRect) {
             // translate manually to preserve the type information
             shape = new Rectangle2D.Double(
-                startRect.getX() + imDx, startRect.getY() + imDy,
-                startRect.getWidth(), startRect.getHeight());
+                origRect.getX() + imDx, origRect.getY() + imDy,
+                origRect.getWidth(), origRect.getHeight());
         } else {
             shape = Shapes.translate(shapeBeforeTransform, imDx, imDy);
         }
@@ -363,18 +369,11 @@ public class Selection implements Transformable {
         assert checkInvariants();
         assert shapeBeforeTransform != null;
 
-        Composition comp = view.getComp();
-        shape = comp.clipToCanvasBounds(shape);
-        if (shape.getBounds().isEmpty()) { // moved off-canvas
-            comp.deselect(false);
-            return new DeselectEdit(comp, shapeBeforeTransform);
-        }
-
-        // the selection shape was changed successfully
-        var edit = new SelectionShapeChangeEdit(
-            MoveMode.MOVE_SELECTION_ONLY.getEditName(), comp, shapeBeforeTransform);
+        Shape origShape = shapeBeforeTransform;
         shapeBeforeTransform = null;
-        return edit;
+
+        return view.getComp().getSelectionState().changeShape(
+            shape, origShape, MoveMode.MOVE_SELECTION_ONLY.getEditName(), false);
     }
 
     @Override
@@ -409,6 +408,15 @@ public class Selection implements Transformable {
         }
         if (shape == null) {
             throw new AssertionError("no shape");
+        }
+        if (hidden && isMarching()) {
+            throw new AssertionError("marching while hidden");
+        }
+        if (frozen && isMarching()) {
+            throw new AssertionError("marching while frozen");
+        }
+        if (view == null && isMarching()) {
+            throw new AssertionError("marching without view");
         }
         return true;
     }

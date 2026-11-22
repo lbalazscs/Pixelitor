@@ -19,6 +19,7 @@ package pixelitor.layers;
 
 import pixelitor.Composition;
 import pixelitor.CopyOptions;
+import pixelitor.compactions.CropConfig;
 import pixelitor.compactions.FlipDirection;
 import pixelitor.compactions.Outsets;
 import pixelitor.compactions.QuadrantAngle;
@@ -172,7 +173,7 @@ public class GradientFillLayer extends ContentLayer {
     }
 
     @Override
-    public void crop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
+    public void crop(Rectangle cropRect, CropConfig config) {
         if (gradient != null) {
             gradient.crop(cropRect);
             invalidateGradientCache();

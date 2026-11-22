@@ -35,7 +35,10 @@ import javax.sound.midi.MidiSystem;
 import javax.sound.midi.MidiUnavailableException;
 import javax.sound.midi.Synthesizer;
 import javax.swing.*;
-import java.awt.*;
+import java.awt.Component;
+import java.awt.EventQueue;
+import java.awt.Frame;
+import java.awt.Window;
 import java.io.File;
 import java.io.UncheckedIOException;
 import java.lang.reflect.InvocationTargetException;
@@ -278,29 +281,30 @@ public class Dialogs {
             return;
         }
 
-        boolean randomGuiTest = false;
-        boolean mainGuiTest = false;
+        boolean guiTest = false;
         StackTraceElement[] stackTraceElements = e.getStackTrace();
         for (StackTraceElement ste : stackTraceElements) {
             String className = ste.getClassName();
             if (className.contains("RandomGuiTest")) {
-                randomGuiTest = true;
+                guiTest = true;
                 break;
             } else if (className.contains("MainGuiTest")) {
-                mainGuiTest = true;
+                guiTest = true;
+                break;
+            } else if (className.contains("WorkflowTest")) {
+                guiTest = true;
                 break;
             }
         }
 
         // the sound notification should happen only for
         // the GUI tests, which take a long time to run
-        boolean guiTest = randomGuiTest || mainGuiTest;
         if (!guiTest) {
             return;
         }
 
-        Toolkit.getDefaultToolkit().beep();
-        playWarningSound();
+//        Toolkit.getDefaultToolkit().beep();
+//        playWarningSound();
     }
 
     private static void playWarningSound() {

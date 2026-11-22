@@ -570,8 +570,8 @@ public class RandomToolTest {
         if (EDT.hasActiveSelection()) {
             printed += Ansi.red(" SEL");
         }
-        if (EDT.queryActiveComp(Composition::getDraftSelection) != null) {
-            printed += Ansi.red(" IP SEL");
+        if (EDT.queryActiveComp(comp -> comp.getSelectionState().hasDraftSelection())) {
+            printed += Ansi.red(" DRAFT SEL");
         }
         System.out.println(printed);
     }

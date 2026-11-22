@@ -20,6 +20,7 @@ package pixelitor.layers;
 
 import pixelitor.Composition;
 import pixelitor.CopyOptions;
+import pixelitor.compactions.CropConfig;
 import pixelitor.compactions.FlipDirection;
 import pixelitor.compactions.Outsets;
 import pixelitor.compactions.QuadrantAngle;
@@ -289,7 +290,7 @@ public class LayerGroup extends CompositeLayer {
     }
 
     @Override
-    public void crop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
+    public void crop(Rectangle cropRect, CropConfig config) {
         // do nothing for the group itself
     }
 

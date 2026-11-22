@@ -19,6 +19,7 @@ package pixelitor.layers;
 
 import pixelitor.Composition;
 import pixelitor.CopyOptions;
+import pixelitor.compactions.CropConfig;
 import pixelitor.filters.Filter;
 import pixelitor.filters.FilterContext;
 import pixelitor.filters.ParametrizedFilter;
@@ -88,7 +89,7 @@ public class AdjustmentLayer extends Layer implements Filterable {
     }
 
     @Override
-    public void crop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
+    public void crop(Rectangle cropRect, CropConfig config) {
         // do nothing, as an adjustment layer has no content of its own
     }
 

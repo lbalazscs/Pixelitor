@@ -22,6 +22,7 @@ import pixelitor.history.History;
 import pixelitor.layers.*;
 import pixelitor.selection.Selection;
 import pixelitor.selection.SelectionActions;
+import pixelitor.utils.Shapes;
 import pixelitor.utils.Threads;
 import pixelitor.utils.debug.Debug;
 
@@ -117,7 +118,7 @@ public final class Invariants {
         } else {
             msg += "(no selection) ";
         }
-        if (comp.hasDraftSelection()) {
+        if (comp.getSelectionState().hasDraftSelection()) {
             msg += "(has draft selection) ";
         } else {
             msg += "(no draft selection) ";
@@ -130,8 +131,7 @@ public final class Invariants {
         if (selection == null) {
             return true;
         }
-        var selShapeBounds = selection.getShapeBounds2D();
-        return !selShapeBounds.isEmpty();
+        return !Shapes.isEmptyShape(selection.getShape());
     }
 
     public static boolean selectionIsInsideCanvas(Composition comp) {

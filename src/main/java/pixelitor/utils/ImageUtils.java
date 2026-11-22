@@ -543,6 +543,7 @@ public class ImageUtils {
         if (isUndoRedo) {
             // ignore the precise selection shape to avoid AA complications
             Graphics2D g = src.createGraphics();
+            g.setComposite(AlphaComposite.Src);
             g.drawImage(replacement, selBounds.x - tx, selBounds.y - ty, null);
             g.dispose();
             return src;

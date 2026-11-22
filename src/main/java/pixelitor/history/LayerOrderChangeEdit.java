@@ -27,12 +27,14 @@ import javax.swing.undo.CannotUndoException;
  * Represents the changes made to the layer order.
  */
 public class LayerOrderChangeEdit extends PixelitorEdit {
+    public static final String DEFAULT_NAME = "Layer Order Change";
+
     private final LayerHolder holder;
     private final int oldLayerIndex;
     private final int newLayerIndex;
 
     public LayerOrderChangeEdit(String name, LayerHolder holder, int oldLayerIndex, int newLayerIndex) {
-        super(name == null ? "Layer Order Change" : name, holder.getComp());
+        super(name == null ? DEFAULT_NAME : name, holder.getComp());
 
         this.holder = holder;
         this.oldLayerIndex = oldLayerIndex;

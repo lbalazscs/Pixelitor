@@ -17,7 +17,6 @@
 
 package pixelitor.menus.view;
 
-import pixelitor.Composition;
 import pixelitor.Views;
 import pixelitor.selection.Selection;
 
@@ -37,17 +36,14 @@ public class ShowHideSelectionAction extends ShowHideAction {
 
         // if there is no selection, then the menu text
         // is "Hide Selection", but the menu is disabled
-        return selection == null ? true : !selection.isHidden();
+        return selection == null || !selection.isHidden();
     }
 
     @Override
     public void setVisibility(boolean value) {
-        Composition comp = Views.getActiveComp();
-        if (comp != null) {
-            Selection selection = comp.getSelection();
-            if (selection != null) {
-                selection.setHidden(!value);
-            }
+        Selection selection = Views.getActiveSelection();
+        if (selection != null) {
+            selection.setHidden(!value);
         }
     }
 

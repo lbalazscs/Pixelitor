@@ -424,6 +424,7 @@ public class Colors {
                                                  Supplier<Color> colorSource, boolean allowAlpha,
                                                  Consumer<Color> colorSetter) {
         ColorSwatch swatch = new ColorSwatch(initial, SWATCH_BUTTON_SIZE);
+        swatch.setName(title);
         Consumer<Color> apply = c -> {
             swatch.setForeground(c);
             swatch.paintImmediately(0, 0, SWATCH_BUTTON_SIZE, SWATCH_BUTTON_SIZE);

@@ -21,10 +21,7 @@ import pixelitor.AppMode;
 import pixelitor.Composition;
 import pixelitor.CopyOptions;
 import pixelitor.Views;
-import pixelitor.compactions.Crop;
-import pixelitor.compactions.FlipDirection;
-import pixelitor.compactions.Outsets;
-import pixelitor.compactions.QuadrantAngle;
+import pixelitor.compactions.*;
 import pixelitor.gui.View;
 import pixelitor.history.PixelitorEdit;
 import pixelitor.io.ORAImageInfo;
@@ -177,7 +174,7 @@ public class ShapesLayer extends ContentLayer {
     }
 
     @Override
-    public void crop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
+    public void crop(Rectangle cropRect, CropConfig config) {
         transform(Crop.createCropTransform(cropRect));
     }
 

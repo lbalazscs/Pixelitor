@@ -63,13 +63,13 @@ public class Views {
         = new ArrayList<>();
 
     public static final Action CLOSE_ALL_ACTION = new ViewEnabledAction(
-        i18n("close_all"), comp -> warnAndCloseAll());
+        i18n("close_all"), _ -> warnAndCloseAll());
 
     public static final Action CLOSE_ACTIVE_ACTION = new ViewEnabledAction(
         i18n("close"), comp -> warnAndClose(comp.getView()));
 
     public static final Action CLOSE_ALL_UNMODIFIED_ACTION = new ViewEnabledAction(
-        "Close Unmodified", comp -> closeUnmodified());
+        "Close Unmodified", _ -> closeUnmodified());
 
     private Views() {
     }

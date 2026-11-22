@@ -698,7 +698,7 @@ public class MenuBar extends JMenuBar {
 
         String findFilterText = i18n.getString("find_filter");
         filterMenu.addViewEnabled(findFilterText + "...",
-            comp -> FilterSearchPanel.startWithDialog(findFilterText), F3);
+            _ -> FilterSearchPanel.startWithDialog(findFilterText), F3);
 
         filterMenu.add(RepeatLast.REPEAT_LAST_ACTION, CTRL_F);
         filterMenu.add(RepeatLast.SHOW_LAST_ACTION, CTRL_ALT_F);
@@ -1036,7 +1036,7 @@ public class MenuBar extends JMenuBar {
 
         // show history
         String showHistoryText = i18n.getString("show_history");
-        viewMenu.addViewEnabled(showHistoryText + "...", comp -> History.showHistoryDialog());
+        viewMenu.addViewEnabled(showHistoryText + "...", _ -> History.showHistoryDialog());
 
         // show navigator
         viewMenu.addViewEnabledDialog(i18n, "show_navigator",
@@ -1184,7 +1184,7 @@ public class MenuBar extends JMenuBar {
         sub.add(new DrawableAction("Debug ImageLayer Images",
             Drawable::debugImages));
 
-        sub.addViewEnabled("Enable Mouse Debugging", comp -> Debug.enableMouseEventDebugging());
+        sub.addViewEnabled("Enable Mouse Debugging", _ -> Debug.enableMouseEventDebugging());
 
         sub.add(new RestrictedLayerAction("Debug Layer Mask", HAS_LAYER_MASK, layer -> {
             ImageLayer imageLayer = (ImageLayer) layer;
@@ -1232,7 +1232,7 @@ public class MenuBar extends JMenuBar {
 
         sub.add(new TaskAction("repaint() the main window", pw::repaint));
 
-        sub.addViewEnabled("repaint() on the active image", comp -> repaintActive());
+        sub.addViewEnabled("repaint() on the active image", Composition::repaint);
 
         sub.add(new TaskAction("revalidate() the main window", () ->
             pw.getContentPane().revalidate()));

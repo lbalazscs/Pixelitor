@@ -303,6 +303,7 @@ public class DialogFooter extends JPanel {
      */
     public static JButton createCancelButton(boolean escapeKeyIsTrigger) {
         JButton button = new JButton(strings.getString("dialogCancelButton"));
+        button.setName("cancel");
         button.setMnemonic(strings.getString("dialogCancelMnemonic").charAt(0));
         button.putClientProperty(PROPERTY_OPTION, CANCEL_OPTION);
         if (escapeKeyIsTrigger) {
@@ -341,6 +342,7 @@ public class DialogFooter extends JPanel {
      */
     public static JButton createOKButton(boolean escapeKeyIsTrigger) {
         JButton button = new JButton(strings.getString("dialogOKButton"));
+        button.setName("ok");
         button.setMnemonic(strings.getString("dialogOKMnemonic").charAt(0));
         button.putClientProperty(PROPERTY_OPTION, OK_OPTION);
         if (escapeKeyIsTrigger) {

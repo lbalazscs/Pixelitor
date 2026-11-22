@@ -19,6 +19,7 @@ package pixelitor.layers;
 
 import pixelitor.Composition;
 import pixelitor.CopyOptions;
+import pixelitor.compactions.CropConfig;
 import pixelitor.compactions.FlipDirection;
 import pixelitor.compactions.Outsets;
 import pixelitor.compactions.QuadrantAngle;
@@ -394,7 +395,7 @@ public class TextLayer extends ContentLayer implements DialogMenuOwner {
     }
 
     @Override
-    public void crop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
+    public void crop(Rectangle cropRect, CropConfig config) {
         // the text will not be cropped, but the translations have to be adjusted
 
         // as cropping is the exact opposite of enlarging the canvas,

@@ -18,38 +18,64 @@ package pixelitor.selection;
 
 import java.awt.Shape;
 import java.awt.geom.Area;
+import java.awt.geom.Rectangle2D;
 
 /**
  * Defines the available operations for combining
  * a new selection shape with an existing one.
  */
 public enum ShapeCombinator {
-    REPLACE("Replace") {
+    REPLACE("Replace") { // discards the previously selected area
         @Override
         public Shape combine(Shape existingShape, Shape newShape) {
-            // discards the previously selected area
             return newShape;
         }
-    }, ADD("Add") {
+    }, ADD("Add") { // adds the new selection area to the existing one
         @Override
         public Shape combine(Shape existingShape, Shape newShape) {
-            // adds the new selection area to the existing one
+            if (existingShape instanceof Rectangle2D existingRect
+                && newShape instanceof Rectangle2D newRect) {
+                if (existingRect.contains(newRect)) {
+                    return existingRect;
+                }
+                if (newRect.contains(existingRect)) {
+                    return newRect;
+                }
+            }
+
             Area combinedArea = new Area(existingShape);
             combinedArea.add(new Area(newShape));
             return combinedArea;
         }
-    }, SUBTRACT("Subtract") {
+    }, SUBTRACT("Subtract") { // removes the new selection area from the existing one
         @Override
         public Shape combine(Shape existingShape, Shape newShape) {
-            // removes the new selection area from the existing one
+            if (!existingShape.getBounds2D().intersects(newShape.getBounds2D())) {
+                return existingShape;
+            }
+            if (existingShape instanceof Rectangle2D existingRect
+                && newShape instanceof Rectangle2D newRect
+                && newRect.contains(existingRect)) {
+                return new Rectangle2D.Double();
+            }
+
             Area remainingArea = new Area(existingShape);
             remainingArea.subtract(new Area(newShape));
             return remainingArea;
         }
-    }, INTERSECT("Intersect") {
+    }, INTERSECT("Intersect") { // keeps only the areas common to both selections
         @Override
         public Shape combine(Shape existingShape, Shape newShape) {
-            // keeps only the areas common to both selections
+            if (existingShape instanceof Rectangle2D existingRect
+                && newShape instanceof Rectangle2D newRect) {
+                return existingRect.intersects(newRect)
+                    ? existingRect.createIntersection(newRect)
+                    : new Rectangle2D.Double();
+            }
+            if (!existingShape.getBounds2D().intersects(newShape.getBounds2D())) {
+                return new Rectangle2D.Double();
+            }
+
             Area commonArea = new Area(existingShape);
             commonArea.intersect(new Area(newShape));
             return commonArea;
@@ -72,7 +98,7 @@ public enum ShapeCombinator {
         return displayName;
     }
 
-    public String getHistoryName() {
+    public String getEditName() {
         return displayName + " Selection";
     }
 }

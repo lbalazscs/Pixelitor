@@ -32,15 +32,12 @@ import pixelitor.io.*;
 import pixelitor.layers.*;
 import pixelitor.menus.file.RecentFilesMenu;
 import pixelitor.selection.Selection;
-import pixelitor.selection.SelectionActions;
 import pixelitor.selection.SelectionChangeResult;
-import pixelitor.selection.ShapeCombinator;
-import pixelitor.tools.Tool;
+import pixelitor.selection.SelectionState;
 import pixelitor.tools.Tools;
 import pixelitor.tools.pen.Path;
 import pixelitor.tools.pen.Paths;
 import pixelitor.tools.pen.history.ConvertSelectionToPathEdit;
-import pixelitor.tools.selection.SelectionChangeListener;
 import pixelitor.tools.util.PPoint;
 import pixelitor.tools.util.PRectangle;
 import pixelitor.utils.*;
@@ -124,22 +121,18 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
     // the View that shows this composition, if any
     private transient View view;
 
-    // the current, finalized selection
-    private transient Selection selection;
-
-    // a temporary selection that is currently being created
-    // by dragging, but it's not finalized yet
-    private transient Selection draftSelection;
+    private transient SelectionState selectionState;
 
     /**
-     * Private constructor. Use static factory methods
-     * or deserialization to create instances.
+     * Private constructor. All construction goes through this, except when deserialized.
+     * Use static factory methods or deserialization to create instances.
      */
     private Composition(Canvas canvas, ImageMode mode, int dpi) {
         assert canvas != null;
         this.canvas = canvas;
         this.mode = mode;
         this.dpi = dpi;
+        this.selectionState = new SelectionState(this);
     }
 
     public static Composition fromImage(BufferedImage img, File file, String name) {
@@ -203,8 +196,9 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
         debugName = null; // will be set later
         dirty = false;
         view = null; // will be set later
-        selection = null; // the selection isn't saved
-        draftSelection = null;
+
+        this.selectionState = new SelectionState(this); // the selection isn't saved
+
         owners = null; // will be set from the owners when they are deserialized
 
         in.defaultReadObject();
@@ -255,8 +249,8 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
 
         compCopy.newLayerCount = newLayerCount;
 
-        if (options.copySelection() && selection != null) {
-            compCopy.setSelection(new Selection(selection));
+        if (options.copySelection()) {
+            compCopy.selectionState.copyFrom(this.selectionState);
         }
         if (options.copyGuides() && guides != null) {
             compCopy.guides = guides.copy(view);
@@ -319,32 +313,16 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
     public void setView(View view) {
         this.view = view;
 
-        if (view != null) {
-            // propagate the new view reference to all child objects
-            if (selection != null) {
-                selection.setView(view);
-            }
-            if (draftSelection != null) {
-                draftSelection.setView(view);
-            }
-            if (paths != null) {
-                paths.setView(view);
-            }
-            // guides don't store a view, and Guides.coCoordsChanged will be called elsewhere
+        // propagate the new view reference to all child objects
+        selectionState.setView(view);
+        if (paths != null) {
+            paths.setView(view);
+        }
 
+        // guides don't store a view, and Guides.coCoordsChanged will be called elsewhere
+        if (view != null) {
             // now that all children are initialized, it's safe to trigger updates
             view.canvasCoSizeChanged();
-        } else { // the new view can be null when closing or reloading
-            if (selection != null) {
-                disposeSelection();
-            }
-            if (draftSelection != null) {
-                draftSelection.dispose();
-                draftSelection = null;
-            }
-            if (paths != null) {
-                paths.setView(null);
-            }
         }
     }
 
@@ -1044,7 +1022,9 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
     }
 
     public void repaint() {
-        view.repaint();
+        if (view != null) {
+            view.repaint();
+        }
     }
 
     public void repaintRegion(PPoint start, PPoint end, double thickness) {
@@ -1063,192 +1043,44 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
         }
     }
 
+    public SelectionState getSelectionState() {
+        return selectionState;
+    }
+
     public void paintSelection(Graphics2D g) {
-        if (draftSelection != null) {
-            draftSelection.paintMarchingAnts(g);
-        }
-        if (selection != null) {
-            selection.paintMarchingAnts(g);
-        }
+        selectionState.paint(g);
     }
 
-    /**
-     * Removes the current selection and cancels any draft selection,
-     * optionally adding an undo/redo edit to the history.
-     * The edit is returned, allowing callers to embed it into a
-     * composite edit. If there was no selection, then null is returned.
-     */
     public DeselectEdit deselect(boolean addToHistory) {
-        if (draftSelection != null) {
-            draftSelection.dispose();
-            draftSelection = null;
-        }
-
-        if (selection == null) {
-            return null;
-        }
-
-        Shape shape = selection.getShape();
-        boolean wasHidden = selection.isHidden();
-
-        disposeSelection();
-
-        DeselectEdit edit = new DeselectEdit(this, shape);
-        if (addToHistory) {
-            History.add(edit);
-        }
-
-        if (isActive()) {
-            if (wasHidden) {
-                SelectionActions.getShowHide().setHideText();
-            }
-            Tool activeTool = Tools.getActive();
-            if (activeTool instanceof SelectionChangeListener listener) {
-                listener.selectionDeleted();
-            }
-        }
-        return edit;
-    }
-
-    private void disposeSelection() {
-        selection.dispose();
-        setSelection(null);
+        return selectionState.deselect(addToHistory);
     }
 
     public Selection getSelection() {
-        return selection;
+        return selectionState.getSelection();
     }
 
     public boolean hasSelection() {
-        return selection != null;
+        return selectionState.hasSelection();
     }
 
     public Shape getSelectionShape() {
-        return (selection != null) ? selection.getShape() : null;
+        return selectionState.getSelectionShape();
     }
 
-    public Selection getDraftSelection() {
-        return draftSelection;
-    }
-
-    public boolean hasDraftSelection() {
-        return draftSelection != null;
-    }
-
-    public void setDraftSelection(Selection selection) {
-        draftSelection = selection;
-    }
-
-    /**
-     * Changes the selection based on a new shape, potentially combining
-     * with the existing selection via user interaction (dialog).
-     */
     public SelectionChangeResult updateSelectionInteractively(Shape newShape) {
-        newShape = clipToCanvasBounds(newShape);
-        if (newShape.getBounds().isEmpty()) {
-            // the new shape is entirely outside the canvas
-            return SelectionChangeResult.outOfBounds();
-        }
-
-        if (selection == null) { // no existing selection
-            // a new selection is created successfully.
-            setSelection(new Selection(newShape, view));
-            return SelectionChangeResult.success(
-                new NewSelectionEdit(this, selection.getShape()));
-        }
-
-        // modify existing selection
-        ShapeCombinator combinator = Dialogs.selectShapeCombinator(this);
-        if (combinator == null) {
-            // the user canceled the dialog
-            return SelectionChangeResult.cancelled();
-        }
-
-        Shape origShape = selection.getShape();
-        Shape combinedShape = combinator.combine(origShape, newShape);
-
-        if (combinedShape.getBounds().isEmpty()) {
-            // the combination resulted in an empty shape => deselect
-            DeselectEdit edit = deselect(false);
-            return SelectionChangeResult.success(edit);
-        } else {
-            // the selection was successfully modified to a new, non-empty shape
-            selection.setShape(combinedShape);
-            selection.setHidden(false);
-            return SelectionChangeResult.success(new SelectionShapeChangeEdit(
-                combinator.getHistoryName(), this, origShape));
-        }
+        return getSelectionState().updateInteractively(newShape);
     }
 
-    /**
-     * A shortcut for creating a selection without history.
-     * It assumes that there is no existing selection.
-     */
     public void createSelectionFrom(Shape shape) {
-        if (selection != null) {
-            throw new IllegalStateException("There is already a selection: " + selection);
-        }
-        setSelection(new Selection(shape, view));
+        selectionState.createFrom(shape);
     }
 
-    /**
-     * Changing the selection reference should be done only by using
-     * this method (in order to make debugging easier).
-     */
     public void setSelection(Selection selection) {
-        this.selection = selection;
-        if (isActive()) {
-            SelectionActions.update(this);
-        }
+        selectionState.setSelection(selection);
     }
 
-    /**
-     * Promotes a draft selection into a final one.
-     */
-    public void promoteSelection() {
-        assert draftSelection != null;
-        assert draftSelection.isValid();
-
-        if (selection != null) {
-            selection.dispose();
-        }
-
-        setSelection(draftSelection);
-        setDraftSelection(null);
-    }
-
-    /**
-     * Applies the current selection as a clip to the given graphics.
-     * It's assumed that the graphics context is relative to the canvas:
-     * if it's coming from the image of an {@link ImageLayer}, then
-     * it must be translated before calling this.
-     */
     public void applySelectionClipping(Graphics2D g) {
-        if (selection != null) {
-            g.setClip(selection.getShape());
-        }
-    }
-
-    /**
-     * Inverts the current selection relative to the canvas bounds.
-     */
-    public void invertSelection() {
-        if (selection == null) {
-            // alternatively we could select the whole canvas
-            throw new IllegalStateException();
-        }
-
-        Shape origShape = selection.getShape();
-        Shape invertedShape = canvas.invertShape(origShape);
-        if (invertedShape.getBounds2D().isEmpty()) {
-            // everything was selected, and now nothing is
-            deselect(true);
-        } else {
-            selection.setShape(invertedShape);
-            History.add(new SelectionShapeChangeEdit(
-                "Invert Selection", this, origShape));
-            Tools.notifySelectionChanged();
-        }
+        selectionState.applyClipping(g);
     }
 
     /**
@@ -1258,11 +1090,7 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
      * might not be open in a view.
      */
     public void imCoordsChanged(AffineTransform at, boolean isUndoRedo, View view) {
-        // the selection is explicitly reset to a backup shape
-        // when something is undone/redone
-        if (selection != null && !isUndoRedo) {
-            selection.transform(at);
-        }
+        selectionState.imCoordsChanged(at, isUndoRedo);
 
         // the paths and the tool widgets are transformed even for undo/redo
         if (paths != null) {
@@ -1740,12 +1568,7 @@ public class Composition implements Serializable, ImageSource, LayerHolder {
         }
 
         // selection consistency
-        if (selection != null && selection.getView() != view) {
-            throw new AssertionError("bad view in selection");
-        }
-        if (draftSelection != null && draftSelection.getView() != view) {
-            throw new AssertionError("bad view in draft selection");
-        }
+        selectionState.checkInvariants(view);
 
         if (dpi <= 0) {
             throw new AssertionError("DPI must be positive, was: " + dpi);

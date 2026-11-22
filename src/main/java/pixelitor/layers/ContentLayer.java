@@ -18,6 +18,7 @@
 package pixelitor.layers;
 
 import pixelitor.Composition;
+import pixelitor.compactions.CropConfig;
 import pixelitor.compactions.FlipDirection;
 import pixelitor.compactions.Outsets;
 import pixelitor.compactions.QuadrantAngle;
@@ -161,8 +162,8 @@ public abstract class ContentLayer extends Layer {
     }
 
     @Override
-    public void crop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
-        if (!deleteCropped) {
+    public void crop(Rectangle cropRect, CropConfig config) {
+        if (!config.deleteCroppedPixels()) {
             // only adjusts the layer translation (subclasses can
             // do more or something completely different)
             setTranslation(

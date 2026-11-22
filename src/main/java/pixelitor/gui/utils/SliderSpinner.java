@@ -97,7 +97,9 @@ public class SliderSpinner extends JPanel implements ParamGUI {
     private static class TickLabel extends JLabel {
         private static final int MAJOR_TICK_LENGTH = 6;
         private static final int MINOR_TICK_LENGTH = 3;
-        private static final int TEXT_GAP = 2;
+
+        private static final int HORIZONTAL_TEXT_GAP = 2;
+        private static final int VERTICAL_TEXT_GAP = 5;
 
         private final boolean vertical;
         private final int tickLength;
@@ -109,8 +111,9 @@ public class SliderSpinner extends JPanel implements ParamGUI {
             boolean hasText = text != null;
             tickLength = hasText ? MAJOR_TICK_LENGTH : MINOR_TICK_LENGTH;
 
+            int textGap = vertical ? VERTICAL_TEXT_GAP : HORIZONTAL_TEXT_GAP;
             // the space before the text, where the tick is painted
-            int tickSpace = hasText ? tickLength + TEXT_GAP : tickLength;
+            int tickSpace = hasText ? tickLength + textGap : tickLength;
             // a tick-only label must be at least one pixel wide
             // (or high), otherwise Swing doesn't paint it
             int thickness = hasText ? 0 : 1;
@@ -437,9 +440,45 @@ public class SliderSpinner extends JPanel implements ParamGUI {
 
         int min = model.getMinimum();
         int max = model.getMaximum();
+        int range = max - min;
         TickSpacing spacing = calcTickSpacing(min, max);
+
+        boolean zoom = isZoomSlider(min, max);
+        boolean noNiceDivisor = !zoom && spacing.major() == range && range >= 11;
+        if (noNiceDivisor || (orientation == VERTICAL && !zoom)) {
+            int major = noNiceDivisor ? (int) Math.round(range / 4.0) : spacing.major();
+            int minor = noNiceDivisor ? (major % 2 == 0 ? major / 2 : 0) : spacing.minor();
+            setupCustomTicks(min, max, major, minor);
+            return;
+        }
+
         var labels = createLabelTable(min, max, spacing.major());
         applyTicks(spacing.major(), spacing.minor(), labels);
+    }
+
+    private void setupCustomTicks(int min, int max, int major, int minor) {
+        boolean vertical = orientation == VERTICAL;
+        Hashtable<Integer, JComponent> labels = new Hashtable<>();
+
+        if (minor > 0) {
+            for (int pos = min + minor; 2 * (max - pos) >= minor; pos += minor) {
+                labels.put(pos, new TickLabel(null, vertical));
+            }
+        }
+        labels.put(min, new TickLabel(String.valueOf(min), vertical));
+        for (int pos = min + major; 2 * (max - pos) >= major; pos += major) {
+            labels.put(pos, new TickLabel(String.valueOf(pos), vertical));
+        }
+        labels.put(max, new TickLabel(String.valueOf(max), vertical));
+
+        // the labels paint the ticks, because the slider UI
+        // can only paint them at min + k * spacing (and for vertical
+        // sliders, native ticks sit too close to the numbers)
+        slider.setPaintTicks(false);
+        slider.setMajorTickSpacing(0);
+        slider.setMinorTickSpacing(0);
+        slider.setLabelTable(labels);
+        slider.setPaintLabels(true);
     }
 
     private void setupExplicitTicks(TickSpacing spacing) {

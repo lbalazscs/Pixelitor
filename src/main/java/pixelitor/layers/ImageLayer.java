@@ -21,6 +21,7 @@ import pixelitor.Canvas;
 import pixelitor.Composition;
 import pixelitor.CopyOptions;
 import pixelitor.ImageMode;
+import pixelitor.compactions.CropConfig;
 import pixelitor.compactions.FlipDirection;
 import pixelitor.compactions.Outsets;
 import pixelitor.compactions.QuadrantAngle;
@@ -64,6 +65,17 @@ import static pixelitor.utils.Thumbnails.createThumbnail;
 
 /**
  * A layer that holds and renders pixel data from a BufferedImage.
+ * <p>
+ * Invariants (outside of a Move Tool drag):
+ * <ul>
+ *   <li>The image always covers the canvas completely, so the translation
+ *   is zero or negative, and the image can be bigger than the canvas.</li>
+ *   <li>The image's raster starts at the origin (no sub-images).</li>
+ *   <li>The {@link State} is NORMAL unless a filter dialog is open, and the
+ *   preview resources exist only in the other states.</li>
+ * </ul>
+ * Setting a new image doesn't update the layer icon, because that is the
+ * caller's responsibility.
  */
 public class ImageLayer extends ContentLayer implements Drawable, Transformable {
     // A safeguard against absurd image allocations resulting from extreme transforms.
@@ -111,6 +123,8 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
 
     // the current transform to be applied for live preview during a free transform session
     private transient AffineTransform liveTransform;
+
+    // the layer's own translation when the session started, as a transform
     private transient AffineTransform originalTransform;
 
     private ImageLayer(Composition comp, String name) {
@@ -191,12 +205,9 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
 
     @Serial
     private void readObject(ObjectInputStream in) throws IOException, ClassNotFoundException {
-        // init transient fields
+        // the other transient fields already have the right default (null) values,
+        // but the field initializers don't run when deserializing.
         state = NORMAL;
-        tmpLayer = null;
-        previewImage = null;
-        filterSourceImage = null;
-        image = null;
 
         in.defaultReadObject();
         setImage(PXCFormat.deserializeImage(in));
@@ -208,15 +219,22 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
 
     private void setState(State newState) {
         state = newState;
-        if (newState == NORMAL) { // back to normal: cleanup
-            if (previewImage != null) {
-                previewImage.flush();
-                previewImage = null;
-            }
-            if (filterSourceImage != null) {
-                filterSourceImage.flush();
-                filterSourceImage = null;
-            }
+        if (newState != NORMAL) {
+            return;
+        }
+
+        // back to normal: release the preview resources
+        flushUnlessLayerImage(previewImage);
+        previewImage = null;
+        flushUnlessLayerImage(filterSourceImage);
+        filterSourceImage = null;
+    }
+
+    // Without a selection the preview resources can be the layer's own
+    // image, which stays in use and must not be flushed.
+    private void flushUnlessLayerImage(BufferedImage img) {
+        if (img != null && img != image) {
+            img.flush();
         }
     }
 
@@ -274,20 +292,20 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
 
     @Override
     public BufferedImage getCanvasSizedSubImage() {
-        if (!isBigLayer()) {
-            return image;
-        }
-
-        return image.getSubimage(-getTx(), -getTy(),
-            comp.getCanvasWidth(), comp.getCanvasHeight());
+        return canvasSizedPartOf(image);
     }
 
     private BufferedImage getCanvasSizedVisibleImage() {
-        if (!isBigLayer()) {
-            return getVisibleImage();
-        }
+        return canvasSizedPartOf(getVisibleImage());
+    }
 
-        return getVisibleImage().getSubimage(-getTx(), -getTy(),
+    // all the images of a layer have the same size, so
+    // isBigLayer() can be evaluated on the current image
+    private BufferedImage canvasSizedPartOf(BufferedImage src) {
+        if (!isBigLayer()) {
+            return src;
+        }
+        return src.getSubimage(-getTx(), -getTy(),
             comp.getCanvasWidth(), comp.getCanvasHeight());
     }
 
@@ -436,8 +454,11 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
         assert state == PREVIEW || state == SHOW_ORIGINAL;
         assert previewImage != null;
 
+        // the backup image passed to the history edit must
+        // be different from the layer's actual image
+        BufferedImage backup = getSelectedSubImage(true);
         History.add(new ImageEdit(filterName, comp, this,
-            getSelectedSubImage(true), false));
+            backup, false));
 
         image = previewImage;
         imageRefChanged();
@@ -542,56 +563,50 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
         return HitTesting.getPixelAt(this, image, p);
     }
 
-    private boolean imageDoesNotCoverCanvas() {
-        Rectangle canvasBounds = comp.getCanvasBounds();
-        Rectangle imageBounds = getContentBounds();
-        return !imageBounds.contains(canvasBounds);
+    /**
+     * Enlarges the image (keeping its pixels) so that it covers the given area,
+     * which is relative to the current canvas origin.
+     */
+    private void enlargeImage(Rectangle areaToCover) {
+        Rectangle current = getContentBounds();
+        Rectangle target = current.union(areaToCover);
+
+        BufferedImage enlarged = createImageWithContentAt(
+            target.width, target.height, current.x - target.x, current.y - target.y);
+
+        // the new translation is the image position relative to the area to cover
+        setTranslation(target.x - areaToCover.x, target.y - areaToCover.y);
+        setImage(enlarged);
     }
 
     /**
-     * Enlarges the image so that it covers the canvas completely.
+     * Returns a new image of the given size, filled with the "empty" value of this
+     * layer type (transparent for image layers, white for masks), with the current
+     * image drawn into it at (x, y).
      */
-    private void enlargeImage(Rectangle canvasBounds) {
-        Rectangle current = getContentBounds();
-        Rectangle target = current.union(canvasBounds);
-
-        BufferedImage bi = createEmptyLayerImage(target.width, target.height);
-        Graphics2D g = bi.createGraphics();
-        int drawX = current.x - target.x;
-        int drawY = current.y - target.y;
-        g.drawImage(image, drawX, drawY, null);
+    private BufferedImage createImageWithContentAt(int width, int height, int x, int y) {
+        BufferedImage result = createEmptyLayerImage(width, height);
+        Graphics2D g = result.createGraphics();
+        g.setComposite(AlphaComposite.Src); // exact copy, no blending rounding
+        g.drawImage(image, x, y, null);
         g.dispose();
-
-        setTranslation(target.x - canvasBounds.x, target.y - canvasBounds.y);
-
-        setImage(bi);
+        return result;
     }
 
     @Override
     public void flip(FlipDirection direction, boolean layerTransform) {
-        int newTx;
-        int newTy;
+        int newTx = getTx();
+        int newTy = getTy();
         if (direction == HORIZONTAL) {
             newTx = comp.getCanvasWidth() - image.getWidth() - getTx();
-            newTy = getTy();
         } else {
-            newTx = getTx();
             newTy = comp.getCanvasHeight() - image.getHeight() - getTy();
         }
 
         BufferedImage dest = ImageUtils.createImageWithSameCM(image);
-        Graphics2D g = dest.createGraphics();
+        drawTransformedCopy(image, dest, direction.createImTransform(image));
 
-        g.setTransform(direction.createImTransform(image));
-        g.drawImage(image, 0, 0, image.getWidth(), image.getHeight(), null);
-        g.dispose();
-
-        if (layerTransform) {
-            replaceTranslatedImage(dest, direction.getDisplayName(), newTx, newTy);
-        } else {
-            setTranslation(newTx, newTy);
-            setImage(dest);
-        }
+        commitTransformedImage(dest, newTx, newTy, layerTransform, direction.getDisplayName());
     }
 
     @Override
@@ -610,70 +625,83 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
         }
 
         Point2D canvasCenter = comp.getCanvas().getImCenter();
-        AffineTransform at = AffineTransform.getRotateInstance(
+        AffineTransform rotation = AffineTransform.getRotateInstance(
             angleRadians, canvasCenter.getX(), canvasCenter.getY());
-        at.translate(getTx(), getTy());
-
-        TransformResult result = applyTransform(image, at, VALUE_INTERPOLATION_BILINEAR);
-        if (result == null) {
-            throw transformFailedException();
-        }
-
-        if (layerTransform) {
-            replaceTranslatedImage(result.image, "Rotate Layer", result.tx, result.ty);
-        } else {
-            setTranslation(result.tx, result.ty);
-            setImage(result.image);
-        }
+        rotateImage(rotation, VALUE_INTERPOLATION_BILINEAR, "Rotate Layer", layerTransform);
     }
 
     // this is a layer-only transform, the canvas does not change
     private void rotateOnlyThisLayer(QuadrantAngle angle) {
         Point2D canvasCenter = comp.getCanvas().getImCenter();
-        AffineTransform at = AffineTransform.getQuadrantRotateInstance(
+        AffineTransform rotation = AffineTransform.getQuadrantRotateInstance(
             angle.getAngleDegrees() / 90, canvasCenter.getX(), canvasCenter.getY());
+        // nearest neighbor is exact for multiples of 90 degrees
+        rotateImage(rotation, VALUE_INTERPOLATION_NEAREST_NEIGHBOR, angle.getDisplayName(), true);
+    }
+
+    // Rotates the image with a transform given relative to the canvas.
+    private void rotateImage(AffineTransform rotation, Object interpolationHint,
+                             String editName, boolean layerTransform) {
         // the transform must also include the layer's current translation
-        at.translate(getTx(), getTy());
+        // (applied to a copy, so the argument isn't mutated)
+        AffineTransform transform = new AffineTransform(rotation);
+        transform.translate(getTx(), getTy());
 
-        TransformResult result = applyTransform(image, at, VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        TransformResult result = applyTransform(image, transform, interpolationHint);
         if (result == null) {
-            throw transformFailedException();
+            throw new IllegalStateException(
+                "transform resulted in an empty or excessively large image");
         }
-
-        replaceTranslatedImage(result.image, angle.getDisplayName(), result.tx, result.ty);
+        commitTransformedImage(result.image(), result.tx(), result.ty(), layerTransform, editName);
     }
 
     // this is a full composition transform, the canvas will also be rotated
     private void rotateFullComp(QuadrantAngle angle) {
-        int newTx;
-        int newTy;
-        switch (angle.getAngleDegrees()) {
-            case 90 -> {
-                newTx = comp.getCanvasHeight() - image.getHeight() - getTy();
-                newTy = getTx();
-            }
-            case 270 -> {
-                newTx = getTy();
-                newTy = comp.getCanvasWidth() - image.getWidth() - getTx();
-            }
-            case 180 -> {
-                newTx = comp.getCanvasWidth() - image.getWidth() - getTx();
-                newTy = comp.getCanvasHeight() - image.getHeight() - getTy();
-            }
-            default -> throw new IllegalStateException("angle = " + angle.getAngleDegrees());
-        }
+        // the canvas dimensions are still the ones from before the rotation
+        int canvasW = comp.getCanvasWidth();
+        int canvasH = comp.getCanvasHeight();
+        int imgW = image.getWidth();
+        int imgH = image.getHeight();
+        int tx = getTx();
+        int ty = getTy();
+
+        // an exhaustive switch expression: adding a new angle won't compile until handled
+        Point newTranslation = switch (angle) {
+            case ANGLE_90 -> new Point(canvasH - imgH - ty, tx);
+            case ANGLE_180 -> new Point(canvasW - imgW - tx, canvasH - imgH - ty);
+            case ANGLE_270 -> new Point(ty, canvasW - imgW - tx);
+        };
 
         BufferedImage dest = angle.createDestImage(image);
+        drawTransformedCopy(image, dest, angle.createImTransform(image));
 
-        Graphics2D g = dest.createGraphics();
-        // nearest neighbor should be ok for 90, 180, 270 degrees
-        g.setRenderingHint(KEY_INTERPOLATION, VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-        g.setTransform(angle.createImTransform(image));
-        g.drawImage(image, 0, 0, image.getWidth(), image.getHeight(), null);
-        g.dispose();
-
-        setTranslation(newTx, newTy);
+        setTranslation(newTranslation.x, newTranslation.y);
         setImage(dest);
+    }
+
+    // Draws the image into the destination as an exact copy (no blending).
+    // Nearest neighbor is exact for flips and multiples of 90 degrees.
+    private static void drawTransformedCopy(BufferedImage src, BufferedImage dest,
+                                            AffineTransform transform) {
+        Graphics2D g = dest.createGraphics();
+        g.setComposite(AlphaComposite.Src);
+        g.setRenderingHint(KEY_INTERPOLATION, VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        g.setTransform(transform);
+        g.drawImage(src, 0, 0, null);
+        g.dispose();
+    }
+
+    // Installs the result of a geometric transform: as an undoable layer-level
+    // operation, or silently as part of a composition-level operation whose
+    // caller takes care of the history and the UI updates.
+    private void commitTransformedImage(BufferedImage newImage, int newTx, int newTy,
+                                        boolean layerTransform, String editName) {
+        if (layerTransform) {
+            replaceTranslatedImage(newImage, editName, newTx, newTy);
+        } else {
+            setTranslation(newTx, newTy);
+            setImage(newImage);
+        }
     }
 
     @Override
@@ -687,68 +715,50 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
     }
 
     /**
-     * Sets the layer's translation, temporarily allowing positive translation values.
+     * Sets the layer's translation, skipping the "no positive translation" check
+     * of {@link #setTranslation}. Needed temporarily while the layer is moved
+     * so that the image doesn't cover the canvas.
      */
     public void forceTranslation(int tx, int ty) {
-        // skips the range check of the overridden setTranslation
         super.setTranslation(tx, ty);
-        invalidateMaskedImageCache();
     }
 
     @Override
-    public void crop(Rectangle cropRect,
-                     boolean deleteCropped,
-                     boolean allowGrowing) {
-        assert !cropRect.isEmpty() : "empty crop rectangle";
+    public void crop(Rectangle cropRect, CropConfig config) {
+        assert !cropRect.isEmpty() : "empty crop rectangle: " + cropRect;
 
-        if (!deleteCropped && !allowGrowing) {
+        boolean deleteCropped = config.deleteCroppedPixels();
+        if (!deleteCropped && !config.allowGrowing()) {
             // the simple case: it's guaranteed that the image will
             // cover the new canvas, so just set the new translation
-            super.crop(cropRect, false, allowGrowing);
+            super.crop(cropRect, config);
             return;
         }
 
-        assert cropRect.width > 0 && cropRect.height > 0 : "cropRect = " + cropRect;
+        boolean imageCoversNewCanvas = getContentBounds().contains(cropRect);
 
-        // the cropRect is in image space, but relative to the canvas,
-        // so it's translated to get the correct image coordinates
-        int cropX = cropRect.x - getTx();
-        int cropY = cropRect.y - getTy();
+        if (deleteCropped) {
+            // the cropRect is in image space, but relative to the canvas,
+            // so it's translated to get the correct image coordinates
+            int cropX = cropRect.x - getTx();
+            int cropY = cropRect.y - getTy();
 
-        if (!deleteCropped) {
-            assert allowGrowing;
-
-            boolean imageCoversNewCanvas = cropX >= 0 && cropY >= 0
-                && cropX + cropRect.width <= image.getWidth()
-                && cropY + cropRect.height <= image.getHeight();
-            if (imageCoversNewCanvas) {
-                // no need to change the image, just set the translation
-                super.crop(cropRect, false, allowGrowing);
-            } else {
-                // the image still has to be enlarged, but the translation will not be zero
-                int leftEnlargement = Math.max(0, -cropX);
-                int newWidth = leftEnlargement + Math.max(
-                    image.getWidth(), cropX + cropRect.width);
-                int topEnlargement = Math.max(0, -cropY);
-                int newHeight = topEnlargement + Math.max(
-                    image.getHeight(), cropY + cropRect.height);
-
-                BufferedImage newImage = ImageUtils.crop(image,
-                    -leftEnlargement, -topEnlargement, newWidth, newHeight);
-                setImage(newImage);
-                setTranslation(Math.min(-cropX, 0), Math.min(-cropY, 0));
-            }
-            return;
+            // the new image has exactly the size of the crop rectangle (this can
+            // also grow the image), and the new translation is always zero;
+            // keep ImageUtils.crop() when not growing to preserve non-sys-compatible ColorModels
+            BufferedImage newImage = imageCoversNewCanvas
+                ? ImageUtils.crop(image, cropX, cropY, cropRect.width, cropRect.height)
+                : createImageWithContentAt(cropRect.width, cropRect.height, -cropX, -cropY);
+            setImage(newImage);
+            setTranslation(0, 0);
+        } else if (imageCoversNewCanvas) {
+            // no need to change the image, just set the translation
+            super.crop(cropRect, config);
+        } else {
+            // the pixels are kept, but the image has to be enlarged,
+            // and the translation will not be zero
+            enlargeImage(cropRect);
         }
-
-        // if we get here, we know that the pixels have to be deleted,
-        // that is, the new image dimensions must be cropWidth, cropHeight
-        // and the translation must be 0, 0
-
-        // this method call can also grow the image
-        BufferedImage newImage = ImageUtils.crop(image, cropX, cropY, cropRect.width, cropRect.height);
-        setImage(newImage);
-        setTranslation(0, 0);
     }
 
     /**
@@ -847,19 +857,20 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
         tmpLayer = null;
     }
 
+    private boolean imageCoversCanvas() {
+        return getContentBounds().contains(comp.getCanvasBounds());
+    }
+
     @Override
     ContentLayerMoveEdit createMovementEdit(int prevTx, int prevTy) {
-        ContentLayerMoveEdit edit;
-        boolean needsEnlarging = imageDoesNotCoverCanvas();
-        if (needsEnlarging) {
-            BufferedImage backupImage = getImage();
+        // a backup image is needed only if the image
+        // has to be enlarged to cover the canvas again
+        BufferedImage backupImage = null;
+        if (!imageCoversCanvas()) {
+            backupImage = image;
             enlargeImage(comp.getCanvasBounds());
-            edit = new ContentLayerMoveEdit(this, backupImage, prevTx, prevTy);
-        } else {
-            edit = new ContentLayerMoveEdit(this, null, prevTx, prevTy);
         }
-
-        return edit;
+        return new ContentLayerMoveEdit(this, backupImage, prevTx, prevTy);
     }
 
     @Override
@@ -871,49 +882,35 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
 
     @Override
     public CompletableFuture<Void> resize(Dimension newSize) {
-        boolean bigLayer = isBigLayer();
+        int canvasW = comp.getCanvasWidth();
+        int canvasH = comp.getCanvasHeight();
 
-        int imgTargetWidth = newSize.width;
-        int imgTargetHeight = newSize.height;
+        // The image edges (in canvas space) are scaled outwards, with exact integer
+        // arithmetic: the left/top edge rounds down (so it stays <= 0), and the
+        // right/bottom edge rounds up (so it is >= the new canvas size, because
+        // tx + imageWidth >= canvasWidth before the resize).
+        int newTx = (int) Math.floorDiv((long) getTx() * newSize.width, canvasW);
+        int newTy = (int) Math.floorDiv((long) getTy() * newSize.height, canvasH);
+        int right = (int) Math.ceilDiv(
+            (long) (getTx() + image.getWidth()) * newSize.width, canvasW);
+        int bottom = (int) Math.ceilDiv(
+            (long) (getTy() + image.getHeight()) * newSize.height, canvasH);
+        int imgTargetWidth = right - newTx;
+        int imgTargetHeight = bottom - newTy;
 
-        int newTx = 0, newTy = 0; // used only for big layers
+        assert newTx <= 0 && newTy <= 0 : "newTx = " + newTx + ", newTy = " + newTy;
+        assert right >= newSize.width && bottom >= newSize.height;
+        assert (long) imgTargetWidth * imgTargetHeight < Integer.MAX_VALUE :
+            "target = " + imgTargetWidth + "x" + imgTargetHeight
+                + ", tx = " + getTx() + ", ty = " + getTy()
+                + ", image = " + image.getWidth() + "x" + image.getHeight()
+                + ", canvas = " + canvasW + "x" + canvasH + ", newSize = " + newSize;
 
-        if (bigLayer) {
-            double horRatio = newSize.getWidth() / comp.getCanvasWidth();
-            double verRatio = newSize.getHeight() / comp.getCanvasHeight();
-            imgTargetWidth = (int) (image.getWidth() * horRatio);
-            imgTargetHeight = (int) (image.getHeight() * verRatio);
-
-            newTx = (int) (getTx() * horRatio);
-            newTy = (int) (getTy() * verRatio);
-
-            // correct rounding problems that can cause
-            // "image does not cover canvas" errors
-            if (imgTargetWidth + newTx < newSize.width) {
-                imgTargetWidth++;
-            }
-            if (imgTargetHeight + newTy < newSize.height) {
-                imgTargetHeight++;
-            }
-
-            assert (long) imgTargetWidth * imgTargetHeight < Integer.MAX_VALUE :
-                ", tx = " + getTx() + ", ty = " + getTy()
-                    + ", imgTargetWidth = " + imgTargetWidth + ", imgTargetHeight = " + imgTargetHeight
-                    + ", newWidth = " + newSize.getWidth() + ", newHeight = " + newSize.getHeight()
-                    + ", imgWidth = " + image.getWidth() + ", imgHeight = " + image.getHeight()
-                    + ", canvasWidth = " + comp.getCanvasWidth() + ", canvasHeight = " + comp.getCanvasHeight()
-                    + ", horRatio = " + horRatio + ", verRatio = " + verRatio;
-        }
-
-        int finalTx = newTx;
-        int finalTy = newTy;
         return ImageResizeUtils
             .resizeAsync(image, imgTargetWidth, imgTargetHeight)
             .thenAcceptAsync(resizedImg -> {
                 setImage(resizedImg);
-                if (bigLayer) {
-                    setTranslation(finalTx, finalTy);
-                }
+                setTranslation(newTx, newTy);
             }, onEDT);
     }
 
@@ -1132,25 +1129,15 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
     @Override
     public void prepareForTransform() {
         liveTransform = null;
-
-        int tx = getTx();
-        int ty = getTy();
-        if (tx == 0 && ty == 0) {
-            originalTransform = null;
-        } else {
-            originalTransform = AffineTransform.getTranslateInstance(tx, ty);
-        }
+        originalTransform = AffineTransform.getTranslateInstance(getTx(), getTy());
     }
 
     @Override
     public void imTransform(AffineTransform at) {
-        if (originalTransform == null) {
-            liveTransform = at;
-        } else {
-            // the given `at` transform is relative to the canvas origin
-            liveTransform = (AffineTransform) at.clone();
-            liveTransform.concatenate(originalTransform);
-        }
+        // the given transform is relative to the canvas origin, but the
+        // image is drawn at its own translation
+        liveTransform = new AffineTransform(at);
+        liveTransform.concatenate(originalTransform);
 
         comp.invalidateImageCache();
         invalidateMaskedImageCache();
@@ -1159,34 +1146,32 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
 
     @Override
     public PixelitorEdit finalizeTransform() {
-        BufferedImage transformRefImage = image;
-        int origTx = getTx();
-        int origTy = getTy();
-
-        // use the last known transform for the final render
-        AffineTransform finalTransform = liveTransform;
-
-        // if no transform was applied (e.g., user just clicked without dragging), do nothing
-        if (finalTransform == null || finalTransform.isIdentity()) {
+        // no net transform (for example the user just clicked without dragging)
+        if (liveTransform == null || liveTransform.equals(originalTransform)) {
             cancelTransform(); // clean up state
             return null;
         }
 
-        TransformResult result = applyTransform(transformRefImage, finalTransform, VALUE_INTERPOLATION_BILINEAR);
+        BufferedImage origImage = image;
+        int origTx = getTx();
+        int origTy = getTy();
+
+        TransformResult result = applyTransform(
+            origImage, liveTransform, VALUE_INTERPOLATION_BILINEAR);
         if (result == null) {
+            Messages.showInfo("Transform Canceled",
+                "The transformed layer would be too large.");
             cancelTransform();
             return null;
         }
 
-        // commit changes, clean up, and create history edit
-        setImage(result.image);
-        setTranslation(result.tx, result.ty);
+        // commit the changes, clean up, and create the history edit
+        setImage(result.image());
+        setTranslation(result.tx(), result.ty());
         liveTransform = null;
-
-        comp.invalidateImageCache();
         updateIconImage();
 
-        return createTranslatedImageEdit("Free Transform Layer", transformRefImage, origTx, origTy);
+        return createTranslatedImageEdit("Free Transform Layer", origImage, origTx, origTy);
     }
 
     private PixelitorEdit createTranslatedImageEdit(String editName, BufferedImage backupImage, int origTx, int origTy) {
@@ -1246,9 +1231,5 @@ public class ImageLayer extends ContentLayer implements Drawable, Transformable 
     @Override
     public void updateUI(View view) {
         view.repaint();
-    }
-
-    private static IllegalStateException transformFailedException() {
-        return new IllegalStateException("transform resulted in an empty or excessively large image");
     }
 }

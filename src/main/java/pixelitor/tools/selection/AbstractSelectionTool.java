@@ -132,10 +132,12 @@ public abstract class AbstractSelectionTool extends DragTool {
     protected void cancelAndDeselect(Composition comp) {
         discardSelectionSession();
 
-        if (comp.hasSelection() || comp.hasDraftSelection()) {
-            comp.deselect(true);
+        SelectionState selectionState = comp.getSelectionState();
+
+        if (selectionState.hasSelection() || selectionState.hasDraftSelection()) {
+            selectionState.deselect(true);
         }
-        assert !comp.hasDraftSelection() : "draft selection: " + comp.getDraftSelection();
+        assert !selectionState.hasDraftSelection() : "draft selection: " + selectionState.getDraftSelection();
         assert !comp.hasSelection() : "selection: " + comp.getSelection();
 
         altUsedForCombinator = false;
@@ -207,7 +209,8 @@ public abstract class AbstractSelectionTool extends DragTool {
         }
 
         Composition comp = e.getComp();
-        Selection draftSelection = comp.getDraftSelection();
+        SelectionState selectionState = comp.getSelectionState();
+        Selection draftSelection = selectionState.getDraftSelection();
         if (draftSelection == null) {
             discardSelectionSession();
             return;
@@ -220,7 +223,7 @@ public abstract class AbstractSelectionTool extends DragTool {
         selectionSession.updateFromDrag(drag);
         selectionSession.commit();
         discardSelectionSession();
-        assert !comp.hasDraftSelection();
+        assert !selectionState.hasDraftSelection();
 
         // reset state for the next operation
         altUsedForCombinator = false;
@@ -256,7 +259,7 @@ public abstract class AbstractSelectionTool extends DragTool {
         }
 
         Composition comp = Views.getActiveComp();
-        if (comp != null && selectionSession == null && comp.hasDraftSelection()) {
+        if (comp != null && selectionSession == null && comp.getSelectionState().hasDraftSelection()) {
             throw new AssertionError("draft selection exists on composition while selectionSession is null");
         }
 

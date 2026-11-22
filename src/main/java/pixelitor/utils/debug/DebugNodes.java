@@ -259,8 +259,7 @@ public class DebugNodes {
 
         node.addBoolean("dirty", comp.isDirty());
 
-        node.addNullableDebuggable("draft selection", comp.getDraftSelection());
-        node.addNullableDebuggable("selection", comp.getSelection());
+        node.add(comp.getSelectionState().createDebugNode("selection state"));
 
         return node;
     }

@@ -18,9 +18,9 @@
 package pixelitor.tools.selection;
 
 import pixelitor.Composition;
+import pixelitor.Invariants;
 import pixelitor.filters.gui.RangeParam;
 import pixelitor.filters.gui.UserPreset;
-import pixelitor.gui.View;
 import pixelitor.gui.utils.SliderSpinner;
 import pixelitor.selection.SelectionType;
 import pixelitor.tools.ToolIcons;
@@ -33,12 +33,9 @@ import pixelitor.utils.ImageUtils;
 import pixelitor.utils.Messages;
 
 import java.awt.Graphics2D;
-import java.awt.Point;
-import java.awt.geom.Line2D;
 import java.awt.geom.Path2D;
-import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
-import java.util.*;
+import java.util.ResourceBundle;
 import java.util.function.Consumer;
 
 import static pixelitor.gui.utils.SliderSpinner.LabelPosition.WEST;
@@ -49,6 +46,12 @@ import static pixelitor.gui.utils.SliderSpinner.LabelPosition.WEST;
 public class MagicWandSelectionTool extends AbstractSelectionTool {
     private static final String PRESET_KEY_TOLERANCE = "Tolerance";
     private static final int DEFAULT_TOLERANCE = 20;
+
+    // direction bitmask constants
+    private static final int DIR_RIGHT = 1;
+    private static final int DIR_DOWN = 1 << 1;
+    private static final int DIR_LEFT = 1 << 2;
+    private static final int DIR_UP = 1 << 3;
 
     private final RangeParam toleranceParam = new RangeParam("Tolerance", 0, DEFAULT_TOLERANCE, 255);
     private final SliderSpinner toleranceSlider = new SliderSpinner(toleranceParam, WEST, false);
@@ -91,28 +94,29 @@ public class MagicWandSelectionTool extends AbstractSelectionTool {
         if (e.isRight()) {
             // right-click always deselects
             cancelAndDeselect(comp);
-        } else if (e.getClickCount() == 1) { // ignore the later clicks of a multi-click
-            initSession(e, SelectionType.MAGIC_WAND);
-
-            try {
-                // calculate the selection shape based on the click event
-                selectionSession.updateFromEvent(e);
-                // combine the new shape with any existing selection
-                selectionSession.commit();
-
-                // show the final selection
-                View view = comp.getView();
-                if (view != null) {
-                    view.repaint();
-                }
-            } catch (Exception ex) {
-                Messages.showException(ex);
-                cancelAndDeselect(comp);
-            } finally {
-                // clean up the session and combinator
-                discardSelectionSession();
-            }
+            return;
         }
+        if (e.getClickCount() != 1) {
+            return; // ignore the later clicks of a multi-click
+        }
+
+        initSession(e, SelectionType.MAGIC_WAND);
+        try {
+            // calculate the selection shape based on the click event
+            selectionSession.updateFromEvent(e);
+            // combine the new shape with any existing selection
+            selectionSession.commit();
+        } catch (Exception ex) {
+            // the finally block restores the state from before the click
+            Messages.showException(ex);
+        } finally {
+            // clean up the session and combinator
+            discardSelectionSession();
+        }
+
+        assert !comp.getSelectionState().hasDraftSelection();
+        assert Invariants.selectionShapeIsNotEmpty(comp.getSelection()) : "selection is empty";
+        assert Invariants.selectionIsInsideCanvas(comp) : "selection is outside";
     }
 
     @Override
@@ -152,8 +156,8 @@ public class MagicWandSelectionTool extends AbstractSelectionTool {
         int width = image.getWidth();
         int height = image.getHeight();
 
-        int seedX = (int) e.getImX();
-        int seedY = (int) e.getImY();
+        int seedX = (int) Math.floor(e.getImX());
+        int seedY = (int) Math.floor(e.getImY());
 
         // return an empty shape if the click is outside the canvas bounds
         if (seedX < 0 || seedX >= width || seedY < 0 || seedY >= height) {
@@ -181,103 +185,112 @@ public class MagicWandSelectionTool extends AbstractSelectionTool {
      * Converts a boolean pixel mask into a vector path that outlines the selected areas.
      */
     private static Path2D convertMaskToPath(boolean[] mask, int width, int height) {
-        // phase 1: find all edge segments of the selected regions
-        Map<Point, List<Line2D>> edgesByEndpoint = new HashMap<>();
+        // Each pixel-grid vertex has at most one outgoing directed edge per cardinal direction.
+        // Edges are oriented clockwise around selected pixels (keeping the selected pixel on the right),
+        // which makes outer boundaries clockwise and inner holes counter-clockwise for WIND_NON_ZERO.
+        int stride = width + 1;
+        byte[] outgoing = new byte[stride * (height + 1)];
+
+        // phase 1: record all directed boundary edges
         for (int y = 0; y < height; y++) {
+            int rowOffset = y * width;
             for (int x = 0; x < width; x++) {
-                if (mask[y * width + x]) {
-                    // an edge exists between a selected pixel and a non-selected neighbor
-                    checkNeighbors(x, y, width, height, mask, edgesByEndpoint);
+                if (mask[rowOffset + x]) {
+                    // top edge: (x, y) -> (x + 1, y)
+                    if (y == 0 || !mask[rowOffset - width + x]) {
+                        outgoing[y * stride + x] |= DIR_RIGHT;
+                    }
+                    // right edge: (x + 1, y) -> (x + 1, y + 1)
+                    if (x == width - 1 || !mask[rowOffset + x + 1]) {
+                        outgoing[y * stride + x + 1] |= DIR_DOWN;
+                    }
+                    // bottom edge: (x + 1, y + 1) -> (x, y + 1)
+                    if (y == height - 1 || !mask[rowOffset + width + x]) {
+                        outgoing[(y + 1) * stride + x + 1] |= DIR_LEFT;
+                    }
+                    // left edge: (x, y + 1) -> (x, y)
+                    if (x == 0 || !mask[rowOffset + x - 1]) {
+                        outgoing[(y + 1) * stride + x] |= DIR_UP;
+                    }
                 }
             }
         }
 
-        // phase 2: connect the edge segments to form closed paths
+        // phase 2: trace closed contours, skipping collinear intermediate vertices
         Path2D path = new Path2D.Double();
-        while (!edgesByEndpoint.isEmpty()) {
-            Point startPoint = edgesByEndpoint.keySet().iterator().next();
-            Line2D currentLine = edgesByEndpoint.get(startPoint).getFirst();
-
-            path.moveTo(startPoint.x, startPoint.y);
-            Point currentPoint = startPoint;
-
-            while (true) {
-                Point nextPoint = getOtherEndpoint(currentLine, currentPoint);
-                path.lineTo(nextPoint.x, nextPoint.y);
-
-                // remove the used edge from the map to avoid reprocessing
-                removeEdgeAt(edgesByEndpoint, currentLine, currentPoint);
-                removeEdgeAt(edgesByEndpoint, currentLine, nextPoint);
-
-                currentPoint = nextPoint;
-
-                // find the next connected segment
-                List<Line2D> nextSegments = edgesByEndpoint.get(currentPoint);
-                if (nextSegments == null || nextSegments.isEmpty()) {
-                    break; // the contour is closed
+        for (int startY = 0; startY <= height; startY++) {
+            for (int startX = 0; startX <= width; startX++) {
+                int startIdx = startY * stride + startX;
+                int startEdges = outgoing[startIdx];
+                if (startEdges == 0) {
+                    continue;
                 }
-                currentLine = nextSegments.getFirst();
+
+                // In row-major order, any remaining start vertex has a single outgoing edge
+                // (either RIGHT for an outer contour or DOWN for a hole) and is a 90-degree corner.
+                assert startEdges == DIR_RIGHT || startEdges == DIR_DOWN;
+                outgoing[startIdx] = 0;
+
+                path.moveTo(startX, startY);
+                int prevDir = startEdges;
+                int x = startX + stepX(prevDir);
+                int y = startY + stepY(prevDir);
+
+                while (x != startX || y != startY) {
+                    int idx = y * stride + x;
+                    int avail = outgoing[idx];
+                    assert avail != 0;
+
+                    int nextDir;
+                    if ((avail & (avail - 1)) == 0) {
+                        // common case: single outgoing edge
+                        nextDir = avail;
+                    } else {
+                        // diagonal checkerboard vertex (2 outgoing edges): turn left to keep
+                        // unselected holes separated from each other and from the outer boundary
+                        nextDir = turnLeft(prevDir);
+                        assert (avail & nextDir) != 0;
+                    }
+
+                    outgoing[idx] &= ~nextDir;
+                    if (nextDir != prevDir) {
+                        path.lineTo(x, y);
+                        prevDir = nextDir;
+                    }
+                    x += stepX(nextDir);
+                    y += stepY(nextDir);
+                }
+
+                path.closePath();
             }
-            path.closePath();
         }
         return path;
     }
 
-    private static void checkNeighbors(int x, int y, int width, int height, boolean[] mask, Map<Point, List<Line2D>> edgesByEndpoint) {
-        // check top neighbor
-        if (y == 0 || !mask[(y - 1) * width + x]) {
-            addEdge(edgesByEndpoint, new Point(x, y), new Point(x + 1, y));
-        }
-        // check bottom neighbor
-        if (y == height - 1 || !mask[(y + 1) * width + x]) {
-            addEdge(edgesByEndpoint, new Point(x, y + 1), new Point(x + 1, y + 1));
-        }
-        // check left neighbor
-        if (x == 0 || !mask[y * width + x - 1]) {
-            addEdge(edgesByEndpoint, new Point(x, y), new Point(x, y + 1));
-        }
-        // check right neighbor
-        if (x == width - 1 || !mask[y * width + x + 1]) {
-            addEdge(edgesByEndpoint, new Point(x + 1, y), new Point(x + 1, y + 1));
-        }
+    private static int stepX(int dir) {
+        return switch (dir) {
+            case DIR_RIGHT -> 1;
+            case DIR_LEFT -> -1;
+            default -> 0;
+        };
     }
 
-    /**
-     * Adds a line segment to the edge map, indexed by both of its endpoints.
-     */
-    private static void addEdge(Map<Point, List<Line2D>> edgeMap, Point p1, Point p2) {
-        Line2D line = new Line2D.Double(p1, p2);
-        edgeMap.computeIfAbsent(p1, _ -> new ArrayList<>()).add(line);
-        edgeMap.computeIfAbsent(p2, _ -> new ArrayList<>()).add(line);
+    private static int stepY(int dir) {
+        return switch (dir) {
+            case DIR_DOWN -> 1;
+            case DIR_UP -> -1;
+            default -> 0;
+        };
     }
 
-    /**
-     * Returns the other endpoint of a line, given one of its endpoints.
-     */
-    private static Point getOtherEndpoint(Line2D line, Point p) {
-        Point2D p1 = line.getP1();
-        Point2D p2 = line.getP2();
-        // assumes p is one of the endpoints of the line
-        if (p1.getX() == p.x && p1.getY() == p.y) {
-            // p matches p1, so return p2
-            return new Point((int) p2.getX(), (int) p2.getY());
-        } else {
-            // p must match p2, so return p1
-            return new Point((int) p1.getX(), (int) p1.getY());
-        }
-    }
-
-    /**
-     * Removes a line segment associated with a specific endpoint from the edge map.
-     */
-    private static void removeEdgeAt(Map<Point, List<Line2D>> edgeMap, Line2D line, Point p) {
-        List<Line2D> segments = edgeMap.get(p);
-        if (segments != null) {
-            segments.remove(line);
-            if (segments.isEmpty()) {
-                edgeMap.remove(p);
-            }
-        }
+    private static int turnLeft(int dir) {
+        return switch (dir) {
+            case DIR_RIGHT -> DIR_UP;
+            case DIR_UP -> DIR_LEFT;
+            case DIR_LEFT -> DIR_DOWN;
+            case DIR_DOWN -> DIR_RIGHT;
+            default -> throw new IllegalArgumentException("dir = " + dir);
+        };
     }
 
     @Override

@@ -18,16 +18,19 @@
 package pixelitor.selection;
 
 import pixelitor.Composition;
+import pixelitor.history.DeselectEdit;
 import pixelitor.history.History;
 import pixelitor.history.NewSelectionEdit;
 import pixelitor.history.PixelitorEdit;
-import pixelitor.history.SelectionShapeChangeEdit;
 import pixelitor.tools.util.Drag;
 import pixelitor.tools.util.PMouseEvent;
 import pixelitor.utils.Messages;
+import pixelitor.utils.Shapes;
 
 import java.awt.Shape;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.function.UnaryOperator;
 
 /**
  * A short-lived, single-use helper for building one selection shape
@@ -42,10 +45,7 @@ import java.util.Locale;
 public class SelectionSession {
     private final SelectionType selectionType;
     private final ShapeCombinator combinator;
-    private Composition comp;
-
-    // preserved for history tracking if replacing an existing selection
-    private Shape origSelShape;
+    private final Composition comp;
 
     private boolean committed = false;
 
@@ -56,7 +56,7 @@ public class SelectionSession {
     public SelectionSession(SelectionType selectionType, ShapeCombinator combinator, Composition comp) {
         this.combinator = combinator;
         this.selectionType = selectionType;
-        this.comp = comp;
+        this.comp = Objects.requireNonNull(comp);
 
         Selection origSelection = comp.getSelection();
         if (origSelection == null) {
@@ -71,7 +71,6 @@ public class SelectionSession {
         wasFrozen = origSelection.isFrozen();
 
         if (combinator == ShapeCombinator.REPLACE) {
-            origSelShape = origSelection.getShape();
             // At this point the mouse was pressed, and it's clear that the
             // existing selection should go away, but we don't know yet whether the
             // mouse will be released at the same point (Deselect) or another
@@ -91,14 +90,7 @@ public class SelectionSession {
      * Used by drag-based tools (marquee, freehand).
      */
     public void updateFromDrag(Drag drag) {
-        Selection draftSelection = comp.getDraftSelection();
-
-        if (draftSelection == null) { // first update of this interaction
-            createDraftFromDrag(drag);
-        } else {
-            assert draftSelection.isValid() : "disposed draft selection";
-            updateDraftFromDrag(draftSelection, drag);
-        }
+        updateDraft(currentShape -> selectionType.createShapeFromDrag(drag, currentShape));
     }
 
     /**
@@ -106,56 +98,19 @@ public class SelectionSession {
      * Used by event-based tools (polygonal, magic wand).
      */
     public void updateFromEvent(PMouseEvent e) {
-        // update the composition reference, because in a polygonal selection
-        // session an undo of a previous CompAction could change it
-        // (possibly it would be better to store the view in this class)
-        comp = e.getComp();
+        updateDraft(currentShape -> selectionType.createShapeFromEvent(e, currentShape));
+    }
 
-        Selection draftSelection = comp.getDraftSelection();
+    private void updateDraft(UnaryOperator<Shape> shapeFactory) {
+        SelectionState selectionState = comp.getSelectionState();
+        Selection draft = selectionState.getDraftSelection();
+        Shape newShape = shapeFactory.apply(draft != null ? draft.getShape() : null);
 
-        if (draftSelection == null) {
-            createDraftFromEvent(e);
+        if (draft == null) {
+            selectionState.setDraftSelection(new Selection(newShape, comp.getView()));
         } else {
-            assert draftSelection.isValid() : "disposed draft selection";
-            updateDraftFromEvent(draftSelection, e);
-        }
-    }
-
-    // creates a new draft selection from a drag
-    private void createDraftFromDrag(Drag drag) {
-        Shape newShape = selectionType.createShapeFromDrag(drag, null);
-        comp.setDraftSelection(new Selection(newShape, comp.getView()));
-    }
-
-    // updates an existing draft selection from a drag
-    private void updateDraftFromDrag(Selection draftSelection, Drag drag) {
-        Shape currentShape = draftSelection.getShape();
-        // passing the current shape lets incremental types (freehand)
-        // extend it, while rectangles and ellipses ignore it
-        Shape newShape = selectionType.createShapeFromDrag(drag, currentShape);
-        applyShapeToDraft(draftSelection, newShape);
-    }
-
-    // creates a new draft selection from a mouse event
-    private void createDraftFromEvent(PMouseEvent e) {
-        assert e != null;
-        Shape newShape = selectionType.createShapeFromEvent(e, null);
-        comp.setDraftSelection(new Selection(newShape, comp.getView()));
-    }
-
-    // updates an existing draft selection from a mouse event
-    private void updateDraftFromEvent(Selection draftSelection, PMouseEvent e) {
-        Shape currentShape = draftSelection.getShape();
-        Shape newShape = selectionType.createShapeFromEvent(e, currentShape);
-        applyShapeToDraft(draftSelection, newShape);
-    }
-
-    private static void applyShapeToDraft(Selection draftSelection, Shape newShape) {
-        draftSelection.setShape(newShape);
-
-        // normally already marching (the Selection constructor starts it)
-        if (!draftSelection.isMarching()) {
-            draftSelection.startMarching();
+            assert draft.isValid() : "disposed draft selection";
+            draft.setShape(newShape);
         }
     }
 
@@ -164,81 +119,62 @@ public class SelectionSession {
      * any existing selection according to the combination mode.
      */
     public void commit() {
-        Selection draftSelection = comp.getDraftSelection();
+        assert !committed;
+        SelectionState selectionState = comp.getSelectionState();
+        Selection draftSelection = selectionState.getDraftSelection();
+        assert draftSelection != null;
 
-        Shape newShape = draftSelection.getShape();
-        newShape = comp.clipToCanvasBounds(newShape);
-        if (newShape.getBounds2D().isEmpty()) {
+        Shape draftShape = draftSelection.getShape();
+        selectionType.finalizeShape(draftShape);
+
+        Shape newShape = comp.clipToCanvasBounds(draftShape);
+        if (Shapes.isEmptyShape(newShape)) {
             // leave committed false so cancelIfNotCommitted()
             // cleans up and restores the prior selection state
             return;
         }
 
-        if (comp.hasSelection()) {
-            commitWithExistingSelection(draftSelection, newShape);
+        if (selectionState.hasSelection()) {
+            commitWithExistingSelection(selectionState, newShape);
         } else {
-            commitAsFirstSelection(draftSelection, newShape);
+            commitAsFirstSelection(selectionState, draftSelection, newShape);
         }
 
         committed = true;
     }
 
-    private void commitWithExistingSelection(Selection draftSelection,
+    private void commitWithExistingSelection(SelectionState selectionState,
                                              Shape newShape) {
-        Selection origSelection = comp.getSelection();
+        Selection origSelection = selectionState.getSelection();
         Shape origShape = origSelection.getShape();
         Shape combinedShape = combinator.combine(origShape, newShape);
 
-        if (combinedShape.getBounds().isEmpty()) {
-            commitEmptyCombination(draftSelection, origShape);
+        selectionState.disposeDraft();
+        PixelitorEdit edit = selectionState.changeShape(
+            combinedShape, origShape, combinator.getEditName(), true);
+
+        if (edit instanceof DeselectEdit) {
+            Messages.showInfo("Nothing Selected",
+                "As a result of the "
+                    + combinator.toString().toLowerCase(Locale.ENGLISH)
+                    + " operation, nothing is selected now.",
+                comp.getDialogParent());
         } else {
-            commitNonEmptyCombination(draftSelection, combinedShape, origShape);
+            origSelection.setFrozen(wasFrozen);
+            origSelection.setHidden(false);
+            if (comp.isActive()) {
+                SelectionActions.getShowHide().updateTextFrom(origSelection);
+            }
         }
     }
 
-    private void commitEmptyCombination(Selection draftSelection,
-                                        Shape origShape) {
-        // restore the original shape here so that the undo edit
-        // in deselect(true) captures the correct backup
-        draftSelection.setShape(origShape);
-
-        comp.promoteSelection();
-        comp.deselect(true);
-
-        Messages.showInfo("Nothing Selected",
-            "As a result of the "
-                + combinator.toString().toLowerCase(Locale.ENGLISH)
-                + " operation, nothing is selected now.",
-            comp.getDialogParent());
-    }
-
-    private void commitNonEmptyCombination(Selection draftSelection,
-                                           Shape combinedShape,
-                                           Shape origShape) {
-        draftSelection.setShape(combinedShape);
-        comp.promoteSelection();
-
-        History.add(new SelectionShapeChangeEdit(
-            combinator.getHistoryName(), comp, origShape));
-    }
-
-    private void commitAsFirstSelection(Selection draftSelection,
+    private void commitAsFirstSelection(SelectionState selectionState,
+                                        Selection draftSelection,
                                         Shape newShape) {
-        // we can get here if either (1) a new selection
-        // was created or (2) a selection was replaced
-        if (newShape.getBounds().isEmpty()) {
-            // the new shape can be empty if it has width or height = 0
-            comp.deselect(false);
-            return;
-        }
-
         draftSelection.setShape(newShape);
-        comp.promoteSelection();
+        selectionState.promoteDraft();
 
-        PixelitorEdit edit = (origSelShape != null)
-            ? new SelectionShapeChangeEdit(combinator.getHistoryName(), comp, origSelShape)
-            : new NewSelectionEdit(comp, newShape);
-        History.add(edit);
+        History.add(new NewSelectionEdit(comp, newShape));
     }
 
     /**
@@ -252,11 +188,7 @@ public class SelectionSession {
         }
 
         // clean up the temporary draft selection
-        Selection draftSelection = comp.getDraftSelection();
-        if (draftSelection != null) {
-            draftSelection.dispose();
-            comp.setDraftSelection(null);
-        }
+        comp.getSelectionState().disposeDraft();
 
         // restore original selection display state
         var selection = comp.getSelection();
@@ -264,5 +196,9 @@ public class SelectionSession {
             selection.setFrozen(wasFrozen);
             selection.setHidden(wasHidden);
         }
+    }
+
+    public Composition getComp() {
+        return comp;
     }
 }

@@ -60,6 +60,7 @@ public class SelectionShapeChangeEdit extends PixelitorEdit {
         Shape currentShape = selection.getShape();
         selection.setShape(backupShape);
         backupShape = currentShape;
+        comp.repaint();
     }
 
     @Override

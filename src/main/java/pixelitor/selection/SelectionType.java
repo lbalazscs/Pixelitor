@@ -20,7 +20,6 @@ package pixelitor.selection;
 import pixelitor.tools.selection.MagicWandSelectionTool;
 import pixelitor.tools.util.Drag;
 import pixelitor.tools.util.PMouseEvent;
-import pixelitor.utils.Shapes;
 
 import java.awt.Shape;
 import java.awt.geom.Ellipse2D;
@@ -40,22 +39,12 @@ public enum SelectionType {
             // ignores currentShape, always creates a new rectangle from the drag
             return drag.toPosImRect();
         }
-
-        @Override
-        public Shape createShapeFromEvent(PMouseEvent e, Shape currentShape) {
-            throw new UnsupportedOperationException("Rectangle uses Drag info");
-        }
     }, ELLIPSE("Ellipse") {
         @Override
         public Shape createShapeFromDrag(Drag drag, Shape currentShape) {
             // ignores currentShape, always creates a new ellipse from the drag
             Rectangle2D r = drag.toPosImRect();
             return new Ellipse2D.Double(r.getX(), r.getY(), r.getWidth(), r.getHeight());
-        }
-
-        @Override
-        public Shape createShapeFromEvent(PMouseEvent e, Shape currentShape) {
-            throw new UnsupportedOperationException("Ellipse uses Drag info");
         }
     }, FREEHAND("Freehand") {
         @Override
@@ -74,15 +63,12 @@ public enum SelectionType {
         }
 
         @Override
-        public Shape createShapeFromEvent(PMouseEvent e, Shape currentShape) {
-            throw new UnsupportedOperationException("Freehand uses Drag info");
+        public void finalizeShape(Shape shape) {
+            if (shape instanceof Path2D path) {
+                path.closePath();
+            }
         }
     }, POLYGONAL("Polygonal") {
-        @Override
-        public Shape createShapeFromDrag(Drag drag, Shape currentShape) {
-            throw new UnsupportedOperationException("Polygonal uses PMouseEvent info");
-        }
-
         @Override
         public Shape createShapeFromEvent(PMouseEvent e, Shape currentShape) {
             if (currentShape instanceof Path2D path) {
@@ -97,18 +83,18 @@ public enum SelectionType {
                 return p;
             }
         }
-    }, MAGIC_WAND("Magic Wand") {
-        @Override
-        public Shape createShapeFromDrag(Drag drag, Shape currentShape) {
-            throw new UnsupportedOperationException("Magic Wand uses PMouseEvent info");
-        }
 
+        @Override
+        public void finalizeShape(Shape shape) {
+            if (shape instanceof Path2D path) {
+                path.closePath();
+            }
+        }
+    }, MAGIC_WAND("Magic Wand") {
         @Override
         public Shape createShapeFromEvent(PMouseEvent e, Shape currentShape) {
             // ignores currentShape
-            Path2D shape = MagicWandSelectionTool.createSelectionShape(e);
-            shape = Shapes.removeCollinearVertices(shape);
-            return shape;
+            return MagicWandSelectionTool.createSelectionShape(e);
         }
     };
 
@@ -120,17 +106,26 @@ public enum SelectionType {
 
     /**
      * Creates or updates a selection shape based on drag input.
-     * Some tools (like Marquee and Freehand) primarily provide drag
-     * information (start/end points) encapsulated in a `Drag` object.
+     * Only drag-based types (Rectangle, Ellipse, Freehand) override this.
      */
-    public abstract Shape createShapeFromDrag(Drag drag, Shape currentShape);
+    public Shape createShapeFromDrag(Drag drag, Shape currentShape) {
+        throw new UnsupportedOperationException(this + " is not created from a drag");
+    }
 
     /**
      * Creates or updates a selection shape based on mouse event input.
-     * Some tools (like Polygonal and Magic Wand) primarily operate
-     * based on individual mouse events.
+     * Only event-based types (Polygonal, Magic Wand) override this.
      */
-    public abstract Shape createShapeFromEvent(PMouseEvent e, Shape currentShape);
+    public Shape createShapeFromEvent(PMouseEvent e, Shape currentShape) {
+        throw new UnsupportedOperationException(this + " is not created from mouse events");
+    }
+
+    /**
+     * Finalizes the selection shape before it is committed.
+     */
+    public void finalizeShape(Shape shape) {
+        // most selection types do not require finalization
+    }
 
     @Override
     public String toString() {

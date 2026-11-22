@@ -59,7 +59,18 @@ public class PolygonalSelectionTool extends AbstractSelectionTool {
     @Override
     protected void dragFinished(PMouseEvent e) {
         Composition comp = e.getComp();
+        if (selectionSession != null && selectionSession.getComp() != comp) {
+            discardSelectionSession();
+        }
+
         if (selectionSession == null) {
+            if (e.getClickCount() > 1) {
+                return; // ignore trailing clicks of a multi-click
+            }
+            if (e.isRight()) {
+                cancelAndDeselect(comp);
+                return;
+            }
             // first click: start building the polygon
             updateCombinatorFromModifiers(e);
             selectionSession = new SelectionSession(
@@ -71,18 +82,22 @@ public class PolygonalSelectionTool extends AbstractSelectionTool {
             if (e.getClickCount() > 1) {
                 // double-click finishes the polygon (the first half
                 // of the double-click already recorded the final point)
-                selectionSession.commit();
-                discardSelectionSession();
+                commitSelection(comp);
             } else {
                 // single click: add another point
                 selectionSession.updateFromEvent(e);
                 if (e.isRight()) {
                     // right-click finishes the polygon
-                    selectionSession.commit();
-                    discardSelectionSession();
+                    commitSelection(comp);
                 }
             }
         }
+    }
+
+    private void commitSelection(Composition comp) {
+        selectionSession.commit();
+        discardSelectionSession();
+        assert !comp.getSelectionState().hasDraftSelection();
 
         assert Invariants.selectionShapeIsNotEmpty(comp.getSelection()) : "selection is empty";
         assert Invariants.selectionIsInsideCanvas(comp) : "selection is outside";

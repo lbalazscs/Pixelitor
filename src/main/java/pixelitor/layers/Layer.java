@@ -22,6 +22,7 @@ import pixelitor.AppMode;
 import pixelitor.Composition;
 import pixelitor.CopyOptions;
 import pixelitor.Features;
+import pixelitor.compactions.CropConfig;
 import pixelitor.gui.BlendingModePanel;
 import pixelitor.gui.GUIText;
 import pixelitor.gui.utils.RestrictedLayerAction.LayerRestriction;
@@ -156,6 +157,9 @@ public abstract class Layer implements Serializable, Debuggable {
         ui = uiFactory.apply(this);
         updateIconImage();
         if (hasMask()) {
+            if (!ui.hasMaskIcon()) {
+                ui.addMaskIcon();
+            }
             mask.updateIconImage();
         }
         return ui;
@@ -828,9 +832,7 @@ public abstract class Layer implements Serializable, Debuggable {
      * relative shifts between layers that could occur if pixel-based
      * layers used rounding while other layer types didn't.
      */
-    public abstract void crop(Rectangle cropRect,
-                              boolean deleteCropped,
-                              boolean allowGrowing);
+    public abstract void crop(Rectangle cropRect, CropConfig config);
 
     /**
      * Changes the stacking order of this layer.

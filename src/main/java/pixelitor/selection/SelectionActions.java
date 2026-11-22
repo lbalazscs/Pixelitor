@@ -30,7 +30,6 @@ import pixelitor.gui.utils.DialogBuilder;
 import pixelitor.gui.utils.GridBagHelper;
 import pixelitor.gui.utils.TaskAction;
 import pixelitor.history.History;
-import pixelitor.history.SelectionShapeChangeEdit;
 import pixelitor.menus.view.ShowHideSelectionAction;
 import pixelitor.tools.Tools;
 import pixelitor.utils.Threads;
@@ -44,7 +43,8 @@ import static pixelitor.Views.getActiveComp;
 import static pixelitor.utils.Texts.i18n;
 
 /**
- * Static methods related to actions that should be enabled
+ * Static methods related to selection-related actions. Most of these
+ * actions (except the paste selection action) should be enabled
  * only when there is a selection in the active composition.
  */
 public final class SelectionActions {
@@ -58,7 +58,7 @@ public final class SelectionActions {
         getActiveComp().deselect(true));
 
     private static final Action invert = new TaskAction(i18n("invert_sel"), () ->
-        getActiveComp().invertSelection());
+        getActiveComp().getSelectionState().invert());
 
     private static final ShowHideSelectionAction showHide = new ShowHideSelectionAction();
 
@@ -98,7 +98,7 @@ public final class SelectionActions {
         Views.addActivationListener(new ViewActivationListener() {
             @Override
             public void viewActivated(View oldView, View newView) {
-                // enable the paste selection menu only if a shape has been copied
+                // enable the paste selection action only if a shape has been copied
                 pasteSel.setEnabled(clipboardShape != null);
             }
 
@@ -129,6 +129,10 @@ public final class SelectionActions {
         Composition comp = view.getComp();
         Selection selection = comp.getSelection();
         Shape originalShape = selection.getShape();
+        boolean wasHidden = selection.isHidden();
+        if (wasHidden) {
+            selection.setHidden(false);
+        }
 
         JPanel panel = new JPanel(new GridBagLayout());
         var gbh = new GridBagHelper(panel);
@@ -145,13 +149,12 @@ public final class SelectionActions {
 
         // listener for live preview
         ParamAdjustmentListener previewUpdater = () -> {
-            Shape potentialShape = type.getSelected().modifyShape(originalShape,
+            Shape previewShape = type.getSelected().modifyShape(originalShape,
                 amount.getValue());
-            potentialShape = comp.clipToCanvasBounds(potentialShape);
+            previewShape = comp.clipToCanvasBounds(previewShape);
 
             // update the selection shape for preview (no history)
-            selection.setShape(potentialShape);
-            view.repaint();
+            selection.setShape(previewShape);
         };
 
         amount.setAdjustmentListener(previewUpdater);
@@ -159,30 +162,30 @@ public final class SelectionActions {
 
         builder.okAction(() -> {
             // calculate final shape based on dialog settings
-            Shape finalShape = type.getSelected().modifyShape(originalShape,
-                amount.getValue());
-            finalShape = comp.clipToCanvasBounds(finalShape);
+            Shape finalShape = type.getSelected().modifyShape(
+                originalShape, amount.getValue());
 
-            if (finalShape.getBounds2D().isEmpty()) {
-                // result is empty, deselect and add history
-                selection.setShape(originalShape); // ensure correct undo
-                comp.deselect(true);
-            } else if (!amount.isZero()) {
-                // result is valid and different, update shape and add history
-                selection.setShape(finalShape);
-                var edit = new SelectionShapeChangeEdit(
-                    "Modify Selection", comp, originalShape);
-                History.add(edit);
+            if (amount.isZero() && !comp.clipToCanvasBounds(finalShape).getBounds2D().isEmpty()) {
+                // nothing to change: undo the preview, which might have replaced
+                // the original shape with an equivalent but differently typed one
+                selection.setShape(originalShape);
+                selection.setHidden(wasHidden);
+                return;
+            }
+
+            comp.getSelectionState().changeShape(
+                finalShape, originalShape, "Modify Selection", true);
+            if (comp.hasSelection()) {
+                showHide.updateTextFrom(selection);
                 Tools.notifySelectionChanged();
                 view.repaint();
             }
-            // else: shape is valid but same as original, do nothing
         });
 
         builder.cancelAction(() -> {
-            // restore original shape on cancel
+            // restore original shape and visibility on cancel
             selection.setShape(originalShape);
-            view.repaint();
+            selection.setHidden(wasHidden);
         });
 
         // initial preview update

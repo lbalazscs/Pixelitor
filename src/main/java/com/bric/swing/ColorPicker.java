@@ -1030,6 +1030,7 @@ public class ColorPicker extends JPanel {
 
         public ChannelUI(String text, int max) {
             spinner = new JSpinner(new SpinnerNumberModel(0, 0, max, 5));
+            spinner.setName(text);
             label = new JLabel(text);
         }
 

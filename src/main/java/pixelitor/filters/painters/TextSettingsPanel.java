@@ -237,6 +237,7 @@ public class TextSettingsPanel extends FilterGUI
         gbh.addLabel("Font Type:", 0, 1);
         String[] availableFonts = FontNames.getAvailableFontNames();
         fontFamilyCB = new JComboBox<>(availableFonts);
+        fontFamilyCB.setName("fontFamily");
 
         // it's important to use Font.getName(), and not Font.getFontName(),
         // otherwise it might not be in the combo box

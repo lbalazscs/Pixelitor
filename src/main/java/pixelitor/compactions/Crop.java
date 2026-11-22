@@ -53,18 +53,7 @@ public class Crop implements CompAction {
     // the crop rectangle in image space (relative to the canvas)
     private final Rectangle2D imCropRect;
 
-    // whether the crop is based on a selection
-    private final boolean fromSelection;
-
-    // whether the crop can enlarge the canvas
-    private final boolean allowGrowing;
-
-    // whether pixels outside the crop area should be deleted
-    private final boolean deleteCroppedPixels;
-
-    // whether a mask should be added to hide parts of the
-    // cropped image that lie outside the selection shape
-    private final boolean addHidingMask;
+    private final CropConfig config;
 
     // restores the crop tool's box on undo
     // (null if the crop didn't come from the crop tool)
@@ -74,15 +63,25 @@ public class Crop implements CompAction {
      * Configures a new crop operation.
      */
     public Crop(Rectangle2D imCropRect,
+                CropConfig config,
+                PixelitorEdit cropBoxRestorationEdit) {
+        assert config != null && config.isValid() : "Invalid config: " + config;
+
+        this.imCropRect = imCropRect;
+        this.config = config;
+        this.cropBoxRestorationEdit = cropBoxRestorationEdit;
+    }
+
+    /**
+     * Configures a new crop operation.
+     */
+    public Crop(Rectangle2D imCropRect,
                 boolean fromSelection, boolean allowGrowing,
                 boolean deleteCroppedPixels, boolean addHidingMask,
                 PixelitorEdit cropBoxRestorationEdit) {
-        this.imCropRect = imCropRect;
-        this.fromSelection = fromSelection;
-        this.allowGrowing = allowGrowing;
-        this.deleteCroppedPixels = deleteCroppedPixels;
-        this.addHidingMask = addHidingMask;
-        this.cropBoxRestorationEdit = cropBoxRestorationEdit;
+        this(imCropRect,
+            new CropConfig(fromSelection, allowGrowing, deleteCroppedPixels, addHidingMask),
+            cropBoxRestorationEdit);
     }
 
     /**
@@ -94,7 +93,7 @@ public class Crop implements CompAction {
         Rectangle roundedImCropRect = Shapes.roundRect(imCropRect);
         Canvas srcCanvas = srcComp.getCanvas();
 
-        if (!allowGrowing) {
+        if (!config.allowGrowing()) {
             // constrain crop rectangle to current canvas bounds
             Rectangle canvasBounds = srcCanvas.getBounds();
             roundedImCropRect = roundedImCropRect.intersection(canvasBounds);
@@ -115,9 +114,9 @@ public class Crop implements CompAction {
         View view = srcComp.getView();
 
         // when cropping from a selection, the selection should be cleared in the result
-        Composition croppedComp = srcComp.copy(CopyOptions.fullStateBackup(!fromSelection, false));
+        Composition croppedComp = srcComp.copy(CopyOptions.fullStateBackup(!config.fromSelection(), false));
 
-        if (!fromSelection) {
+        if (!config.fromSelection()) {
             // if cropping wasn't based on a selection,
             // ensure any existing selection is also cropped
             Selection sel = croppedComp.getSelection();
@@ -135,7 +134,7 @@ public class Crop implements CompAction {
 
         // crop individual layers and masks
         croppedComp.forEachNestedLayerAndMask(layer ->
-            layer.crop(cropRect, deleteCroppedPixels, allowGrowing));
+            layer.crop(cropRect, config));
 
         // resize the canvas to the crop dimensions
         croppedComp.getCanvas().resize(cropRect.width, cropRect.height, view, false);
@@ -145,8 +144,7 @@ public class Crop implements CompAction {
         // This must happen *after* the canvas size has changed!
         croppedComp.imCoordsChanged(imTransform, false, view);
 
-        if (addHidingMask) {
-            assert fromSelection;
+        if (config.addHidingMask()) {
             assert srcComp.hasSelection();
 
             // add a mask based on the original selection shape
@@ -160,7 +158,7 @@ public class Crop implements CompAction {
         // unreachable after the crop, so move it
         view.ensurePositiveLocation();
 
-        String editName = addHidingMask ? "Crop and Hide" : "Crop";
+        String editName = config.editName();
         var compReplacedEdit = new CompositionReplacedEdit(editName,
             view, srcComp, croppedComp, imTransform, CompositionReplacedContext.TRANSFORM);
         if (cropBoxRestorationEdit != null) {
@@ -201,9 +199,8 @@ public class Crop implements CompAction {
                                     boolean allowGrowing,
                                     boolean deleteCroppedPixels,
                                     PixelitorEdit cropBoxRestorationEdit) {
-        new Crop(cropRect, false, allowGrowing,
-            deleteCroppedPixels, false,
-            cropBoxRestorationEdit).process(comp);
+        var config = new CropConfig(false, allowGrowing, deleteCroppedPixels, false);
+        new Crop(cropRect, config, cropBoxRestorationEdit).process(comp);
     }
 
     /**
@@ -219,8 +216,8 @@ public class Crop implements CompAction {
             Messages.showInfo("Nothing to Crop",
                 "<html><b>%s</b> has no transparent border pixels to remove.".formatted(comp.getName()));
         } else {
-            new Crop(bounds, false, false, true, false, null)
-                .process(comp);
+            var config = new CropConfig(false, false, true, false);
+            new Crop(bounds, config, null).process(comp);
         }
     }
 
@@ -290,8 +287,8 @@ public class Crop implements CompAction {
             deleteCroppedPixels = Tools.CROP.shouldDeleteCroppedPixels();
         }
 
-        new Crop(sel.getShapeBounds2D(), true,
-            true, deleteCroppedPixels, addHidingMask, null).process(comp);
+        var config = new CropConfig(true, true, deleteCroppedPixels, addHidingMask);
+        new Crop(sel.getShapeBounds2D(), config, null).process(comp);
     }
 
     /**

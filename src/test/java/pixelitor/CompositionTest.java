@@ -607,7 +607,7 @@ class CompositionTest {
             .isNotNull()
             .hasShapeBounds(origSelRect);
 
-        comp.invertSelection();
+        comp.getSelectionState().invert();
 
         assertThat(comp.getSelection())
             .isNotNull()

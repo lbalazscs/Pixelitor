@@ -22,6 +22,7 @@ import pixelitor.Composition;
 import pixelitor.CopyOptions;
 import pixelitor.colors.Colors;
 import pixelitor.colors.FgBgColors;
+import pixelitor.compactions.CropConfig;
 import pixelitor.gui.PixelitorWindow;
 import pixelitor.history.ColorFillLayerChangeEdit;
 import pixelitor.history.History;
@@ -152,7 +153,7 @@ public class ColorFillLayer extends Layer {
     }
 
     @Override
-    public void crop(Rectangle cropRect, boolean deleteCropped, boolean allowGrowing) {
+    public void crop(Rectangle cropRect, CropConfig config) {
         // do nothing
     }
 
