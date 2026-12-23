@@ -38,6 +38,7 @@ import pixelitor.filters.jhlabsproxies.*;
 import pixelitor.filters.levels.Levels;
 import pixelitor.filters.lookup.ColorBalance;
 import pixelitor.filters.lookup.Luminosity;
+import pixelitor.filters.lookup.Temperature;
 import pixelitor.filters.painters.TextFilter;
 import pixelitor.filters.transitions.BlindsTransition;
 import pixelitor.filters.transitions.CheckerboardTransition;
@@ -636,6 +637,7 @@ public class MenuBar extends JMenuBar {
         colorsMenu.addFilter(ChannelInvert.NAME, ChannelInvert::new);
         colorsMenu.addFilter(ChannelMixer.NAME, ChannelMixer::new);
         colorsMenu.addFilter(Equalize.NAME, Equalize::new);
+        colorsMenu.addFilter(Temperature.NAME, Temperature::new);
 
         colorsMenu.add(createExtractChannelsSubmenu());
         colorsMenu.add(createReduceColorsSubmenu());
