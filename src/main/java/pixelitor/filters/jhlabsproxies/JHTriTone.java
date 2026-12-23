@@ -24,10 +24,8 @@ import pixelitor.filters.gui.ColorParam;
 import java.awt.image.BufferedImage;
 import java.io.Serial;
 
-import static java.awt.Color.BLACK;
-import static java.awt.Color.RED;
-import static java.awt.Color.YELLOW;
-import static pixelitor.filters.gui.TransparencyMode.OPAQUE_ONLY;
+import static java.awt.Color.*;
+import static pixelitor.filters.gui.TransparencyMode.MANUAL_ALPHA_ONLY;
 
 /**
  * Tritone filter based on the JHLabs {@link TritoneFilter}.
@@ -38,9 +36,9 @@ public class JHTriTone extends ParametrizedFilter {
     @Serial
     private static final long serialVersionUID = 7244953260858845197L;
 
-    private final ColorParam shadowColor = new ColorParam("Shadow Color", BLACK, OPAQUE_ONLY);
-    private final ColorParam midtonesColor = new ColorParam("Midtones Color", RED, OPAQUE_ONLY);
-    private final ColorParam highlightsColor = new ColorParam("Highlights Color", YELLOW, OPAQUE_ONLY);
+    private final ColorParam shadowColor = new ColorParam("Shadow Color", BLACK, MANUAL_ALPHA_ONLY);
+    private final ColorParam midtonesColor = new ColorParam("Midtones Color", RED, MANUAL_ALPHA_ONLY);
+    private final ColorParam highlightsColor = new ColorParam("Highlights Color", YELLOW, MANUAL_ALPHA_ONLY);
 
     public JHTriTone() {
         super(true);

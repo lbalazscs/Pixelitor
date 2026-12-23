@@ -204,8 +204,8 @@ public class HalftoneFilter extends AbstractBufferedImageOp {
         int processedMaskRGB = invert ? (maskRGB ^ 0xFF_FF_FF) : maskRGB;
 
         if (monochrome) {
-            float v = ImageMath.calcLuminance(processedMaskRGB);
-            float iv = ImageMath.calcLuminance(inRGB);
+            float v = ImageMath.calcLuma(processedMaskRGB);
+            float iv = ImageMath.calcLuma(inRGB);
 
             // the mask image is used as a threshold map
             float f = 1 - ImageMath.smoothStep(iv - softnessRange, iv + softnessRange, v);

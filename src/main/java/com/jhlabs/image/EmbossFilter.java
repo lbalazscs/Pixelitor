@@ -56,14 +56,28 @@ public class EmbossFilter extends WholeImageFilter {
         // (roughly: 32 = plastic / wet paint, 128+ = chrome)
         private final double shininess;
 
+        // below this cos(N, H) the highlight is truncated to 0, so the expensive Math.pow can be skipped;
+        // for MATTE this is +infinity, so highlight() always returns 0
+        private final double minCos;
+
         LightingMode(String displayName, double specularIntensity, double shininess) {
             this.displayName = displayName;
             this.specularIntensity = specularIntensity;
             this.shininess = shininess;
+            this.minCos = specularIntensity > 0.0
+                ? Math.pow(1.0 / specularIntensity, 1.0 / shininess)
+                : Double.POSITIVE_INFINITY;
         }
 
-        boolean hasSpecular() {
-            return specularIntensity > 0.0;
+        /**
+         * Returns the brightness (0..specularIntensity) of the Blinn-Phong highlight
+         * for the given cosine of the angle between the surface normal and the half-vector.
+         */
+        int highlight(double cosNH) {
+            if (cosNH < minCos) {
+                return 0; // also covers negative cosines
+            }
+            return (int) (specularIntensity * Math.pow(cosNH, shininess));
         }
 
         @Override
@@ -74,14 +88,14 @@ public class EmbossFilter extends WholeImageFilter {
 
     // so that normalized vectors scale to [0, 255] without rounding
     // up to 256, guaranteeing that the calculated shade fits in 8 bits
-    private static final float PIXEL_SCALE = 255.9f;
+    private static final float LIGHT_SCALE = 255.9f;
 
     // the light vector components based on azimuth and elevation
-    private final int Lx;
-    private final int Ly;
+    private final double Lx;
+    private final double Ly;
 
-    private final int Nz2;  // normal Z squared
-    private final int NzLz; // normal Z * light Z
+    private final double Nz2;  // normal Z squared
+    private final double NzLz; // normal Z * light Z
 
     // the half-vector H = normalize(L + V) for the fixed view vector V = (0, 0, 1).
     // Unlike L, it is a unit vector, so that N.H / |N| is the cosine needed by Blinn-Phong.
@@ -91,35 +105,25 @@ public class EmbossFilter extends WholeImageFilter {
     private final double NzHz; // normal Z * half-vector Z
 
     private final boolean texture;
-    private final boolean specular;
+    private final LightingMode lightingMode;
 
-    // the parameters of the specular highlight, copied from the LightingMode
-    // so that the per-pixel code doesn't have to go through the enum
-    private final double specularIntensity;
-    private final double shininess;
-
-    // below this cos(N, H) the highlight is truncated to 0, so the expensive Math.pow can be skipped
-    private final double minSpecularCos;
-
-    // the diffuse shading and specular highlight of flat areas and image edges,
+    // the diffuse shading and specular highlight of flat areas,
     // where the surface normal is (0, 0, 1)
     private final int flatShade;
-    private final int flatSpecular;
+    private final int flatHighlight;
 
     /**
      * Constructs an EmbossFilter.
      *
      * @param filterName   the name of this filter
-     * @param azimuth      direction of the light source, in radians
+     * @param azimuth      direction in which the light travels, in radians, counterclockwise
+     *                     (0 lights the image from the left, π/2 from below)
      * @param elevation    angle of the light source above the image plane, in radians
      * @param bumpHeight   controls the apparent depth of the embossed relief;
      *                     larger values produce a more pronounced effect
      * @param texture      if true, blend the shading with the original colors;
      *                     if false, produce a pure grayscale relief
-     * @param lightingMode the surface finish: {@link LightingMode#MATTE} for diffuse shading only,
-     *                     {@link LightingMode#GLOSSY} to add a soft Blinn-Phong highlight (a "wet paint" /
-     *                     plastic look), or {@link LightingMode#METALLIC} to add a small, sharp, bright
-     *                     one (a chrome look). The highlight is white, even if the texture is blended in.
+     * @param lightingMode the surface finish; the highlight is white even in texture mode
      */
     public EmbossFilter(String filterName,
                         float azimuth,
@@ -131,30 +135,27 @@ public class EmbossFilter extends WholeImageFilter {
 
         Objects.requireNonNull(lightingMode, "lightingMode");
 
-        // the UI ensures that bumpHeight can only have the following
-        // values (exponential growth sequence): 0.02, 0.04, 0.08, 0.16, 0.32,
-        // 0.64, 1.28, 2.56, 5.12, 10.24, 20.48, 40.96, 81.92, 163.84, 327.68
+        // the UI ensures that bumpHeight can only have the values
+        // of the exponential growth sequence 0.02 * 2^k, k = 0..14
         assert bumpHeight > 0.019 && bumpHeight < 328;
         assert elevation >= 0 && elevation <= ImageMath.PI_F / 2;
 
         // rotate by π so that azimuth 0 lights from the left, matching the UI arrow direction
         azimuth += ImageMath.PI_F;
 
-        // larger bumpHeight => smaller normalZ => the gradient terms (normalX, normalY)
-        // dominate the surface normal more strongly => a more pronounced 3D relief
-        float depthScale = 3 * bumpHeight;
-
         double cosElevation = Math.cos(elevation);
         double lx = Math.cos(azimuth) * cosElevation;
         double ly = Math.sin(azimuth) * cosElevation;
         double lz = Math.sin(elevation);
-        this.Lx = (int) (lx * PIXEL_SCALE);
-        this.Ly = (int) (ly * PIXEL_SCALE);
-        this.flatShade = (int) (lz * PIXEL_SCALE);
+        this.Lx = lx * LIGHT_SCALE;
+        this.Ly = ly * LIGHT_SCALE;
+        this.flatShade = (int) (lz * LIGHT_SCALE);
 
-        int Nz = (int) (6 * 255 / depthScale);
+        // larger bumpHeight => smaller normalZ => the gradient terms (normalX, normalY)
+        // dominate the surface normal more strongly => a more pronounced 3D relief
+        double Nz = 510.0 / bumpHeight;
         this.Nz2 = Nz * Nz;
-        this.NzLz = Nz * this.flatShade;
+        this.NzLz = Nz * lz * LIGHT_SCALE;
 
         // H = normalize(L + V) with V = (0, 0, 1). The length is never 0, because lz >= 0.
         double hLength = Math.sqrt(lx * lx + ly * ly + (lz + 1) * (lz + 1));
@@ -164,104 +165,107 @@ public class EmbossFilter extends WholeImageFilter {
         this.NzHz = Nz * hz;
 
         this.texture = texture;
-
-        // the fields used by specularHighlight() must be assigned before it is called
-        this.specular = lightingMode.hasSpecular();
-        this.specularIntensity = lightingMode.specularIntensity;
-        this.shininess = lightingMode.shininess;
-        // with no highlight, the cutoff is never consulted, but an infinite
-        // one is the consistent value: every cosine is below it
-        this.minSpecularCos = specular
-            ? Math.pow(1.0 / specularIntensity, 1.0 / shininess)
-            : Double.POSITIVE_INFINITY;
+        this.lightingMode = lightingMode;
 
         // a flat surface has the normal (0, 0, 1), so N.H = Hz
-        this.flatSpecular = specular ? specularHighlight(hz) : 0;
+        this.flatHighlight = lightingMode.highlight(hz);
     }
 
     /**
-     * Returns the brightness (0..specularIntensity) of the Blinn-Phong highlight
-     * for the given cosine of the angle between the surface normal and the half-vector.
+     * Builds the alpha-weighted luma height map from non-premultiplied ARGB pixels,
+     * so transparent pixels have height 0 and their hidden RGB values don't affect neighbors.
      */
-    private int specularHighlight(double cosNH) {
-        if (cosNH < minSpecularCos) {
-            return 0; // also covers negative cosines
+    private static int[] buildHeightMap(int[] inPixels) {
+        int[] heightMap = new int[inPixels.length];
+        for (int i = 0; i < inPixels.length; i++) {
+            int argb = inPixels[i];
+            int alpha = argb >>> 24;
+            if (alpha == 0) {
+                continue; // transparent = height 0
+            }
+            int luma = ImageMath.calcLumaInt(argb);
+            if (alpha != 255) {
+                // exact fast equivalent of (luma * alpha + 127) / 255 for luma, alpha in [0..255]
+                int t = luma * alpha + 128;
+                luma = (t + (t >> 8)) >> 8;
+            }
+            heightMap[i] = luma;
         }
-        return (int) (specularIntensity * Math.pow(cosNH, shininess));
+        return heightMap;
     }
 
     @Override
     protected int[] filterPixels(int width, int height, int[] inPixels) {
         pt = createProgressTracker(height);
 
-        // a bump map is derived from the brightness values of the
+        // a bump map is derived from the alpha-weighted brightness values of the
         // input image, and represents the surface's height map
-        int[] bumpPixels = ImageMath.calcLuminanceInt(inPixels);
+        int[] heightMap = buildHeightMap(inPixels);
 
         int[] outPixels = new int[width * height];
         for (int y = 0; y < height; y++) {
-            boolean interiorRow = y > 0 && y < height - 1;
+            int row = y * width;
+            int above = Math.max(y - 1, 0) * width;
+            int below = Math.min(y + 1, height - 1) * width;
+            boolean atYBorder = y == 0 || y == height - 1;
+
             for (int x = 0; x < width; x++) {
-                int i = y * width + x;
+                int left = Math.max(x - 1, 0);
+                int right = Math.min(x + 1, width - 1);
 
-                // baseline shading and highlight for edge pixels and flat areas
-                int shade = flatShade;
-                int spec = flatSpecular;
+                // surface normal gradient kernel (neighbor coordinates are clamped at image borders)
+                int nx = heightMap[above + left] + heightMap[row + left] + heightMap[below + left]
+                    - heightMap[above + right] - heightMap[row + right] - heightMap[below + right];
+                int ny = heightMap[below + left] + heightMap[below + x] + heightMap[below + right]
+                    - heightMap[above + left] - heightMap[above + x] - heightMap[above + right];
 
-                if (interiorRow && x > 0 && x < width - 1) {
-                    int above = i - width;
-                    int below = i + width;
-
-                    // surface normal gradient kernel
-                    int nx = bumpPixels[above - 1] + bumpPixels[i - 1] + bumpPixels[below - 1]
-                        - bumpPixels[above + 1] - bumpPixels[i + 1] - bumpPixels[below + 1];
-                    int ny = bumpPixels[below - 1] + bumpPixels[below] + bumpPixels[below + 1]
-                        - bumpPixels[above - 1] - bumpPixels[above] - bumpPixels[above + 1];
-
-                    if (nx != 0 || ny != 0) {
-                        // dot product between the surface normal and the light vector
-                        int nDotL = nx * Lx + ny * Ly + NzLz;
-
-                        if (nDotL < 0) {
-                            shade = 0; // shadow
-                            spec = 0;  // facing away from light: no specular reflection
-                        } else {
-                            // surface is facing the light
-                            double normN = Math.sqrt(nx * nx + ny * ny + Nz2);
-                            shade = (int) (nDotL / normN);
-
-                            // Blinn-Phong: cos(N, H) = (N . H) / |N|
-                            spec = specular
-                                ? specularHighlight((nx * Hx + ny * Hy + NzHz) / normN)
-                                : 0;
-                        }
-                    }
+                // compensate for the one-sided differences caused by clamping at the borders
+                if (x == 0 || x == width - 1) {
+                    nx *= 2;
+                }
+                if (atYBorder) {
+                    ny *= 2;
                 }
 
-                int rgb = inPixels[i];
-                int a = rgb & 0xFF_00_00_00;
-                if (texture) {
-                    // blend the shading with the original image's colors
-                    int r = (rgb >> 16) & 0xFF;
-                    int g = (rgb >> 8) & 0xFF;
-                    int b = rgb & 0xFF;
-
-                    // the highlight is added after modulating the color, because a specular
-                    // reflection has the color of the light, not the color of the surface
-                    r = Math.min(255, ((r * shade) >> 8) + spec);
-                    g = Math.min(255, ((g * shade) >> 8) + spec);
-                    b = Math.min(255, ((b * shade) >> 8) + spec);
-                    outPixels[i] = a | (r << 16) | (g << 8) | b;
-                } else {
-                    // create grayscale output
-                    shade = Math.min(255, shade + spec);
-                    outPixels[i] = a | (shade << 16) | (shade << 8) | shade;
-                }
+                int i = row + x;
+                outPixels[i] = shadePixel(inPixels[i], nx, ny);
             }
             pt.unitDone();
         }
         finishProgressTracker();
 
         return outPixels;
+    }
+
+    private int shadePixel(int rgb, int nx, int ny) {
+        if (nx == 0 && ny == 0) { // flat area: skip the costly sqrt and pow
+            return composePixel(rgb, flatShade, flatHighlight);
+        }
+        double nDotL = nx * Lx + ny * Ly + NzLz;
+        if (nDotL < 0) { // facing away from the light: shadow and no specular reflection
+            return composePixel(rgb, 0, 0);
+        }
+        double normN = Math.sqrt(nx * nx + ny * ny + Nz2);
+        // Blinn-Phong: cos(N, H) = (N . H) / |N|
+        double cosNH = (nx * Hx + ny * Hy + NzHz) / normN;
+        return composePixel(rgb, (int) (nDotL / normN), lightingMode.highlight(cosNH));
+    }
+
+    private int composePixel(int rgb, int diffuse, int highlight) {
+        int alpha = rgb & 0xFF_00_00_00;
+        if (!texture) {
+            int gray = Math.min(255, diffuse + highlight);
+            return alpha | (gray * 0x01_01_01);
+        }
+        // the highlight is added after modulating the color, because a specular
+        // reflection has the color of the light, not the color of the surface
+        int r = litChannel((rgb >> 16) & 0xFF, diffuse, highlight);
+        int g = litChannel((rgb >> 8) & 0xFF, diffuse, highlight);
+        int b = litChannel(rgb & 0xFF, diffuse, highlight);
+        return alpha | (r << 16) | (g << 8) | b;
+    }
+
+    private static int litChannel(int channel, int diffuse, int highlight) {
+        return Math.min(255, (channel * diffuse + 127) / 255 + highlight);
     }
 }

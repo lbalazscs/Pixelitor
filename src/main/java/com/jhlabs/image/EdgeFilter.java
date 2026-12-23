@@ -17,16 +17,22 @@ limitations under the License.
 package com.jhlabs.image;
 
 /**
- * An edge-detection filter.
+ * Detects edges using a pair of 3x3 gradient kernels, either per RGB
+ * channel or on luma only. Alpha is preserved, and pixels beyond the
+ * border repeat the nearest edge pixel.
  */
 public class EdgeFilter extends WholeImageFilter {
     private static final float SQRT_2 = (float) ImageMath.SQRT_2;
 
-    // Roberts cross vertical and horizontal edge detection matrices
+    // "H" kernels detect horizontal edges (they measure the vertical gradient),
+    // "V" kernels detect vertical edges. Roberts is the exception: its
+    // kernels measure the two diagonal gradients.
+
+    // Roberts cross edge detection matrices
     // https://en.wikipedia.org/wiki/Roberts_cross
     public static final float[] ROBERTS_V = {
-        0, 0, -1,
-        0, 1, 0,
+        0, -1, 0,
+        1, 0, 0,
         0, 0, 0,
     };
     public static final float[] ROBERTS_H = {
@@ -74,11 +80,11 @@ public class EdgeFilter extends WholeImageFilter {
     };
 
     /**
-     * Empirical scaling factor applied to the raw gradient magnitude
-     * before it's clamped to 0..255. Increasing it darkens/thins detected
+     * Empirical divisor applied to the raw gradient magnitude before
+     * it's clamped to 0..255. Increasing it darkens/thins detected
      * edges; decreasing it brightens them and causes more clipping at 255.
      */
-    private static final double EDGE_SCALE = 1.8;
+    private static final double MAGNITUDE_DIVISOR = 1.8;
 
     public static final int CHANNEL_RGB = 0;
     public static final int CHANNEL_LUMINANCE = 1;
@@ -125,25 +131,23 @@ public class EdgeFilter extends WholeImageFilter {
         int index = 0;
 
         // pre-process to get luma values
-        float[] luma = ImageMath.calcLuminance(inPixels);
+        float[] luma = ImageMath.calcLuma(inPixels);
         int[] neighborIndices = new int[9];
 
         for (int y = 0; y < height; y++) {
             for (int x = 0; x < width; x++) {
                 findClampedNeighborIndices(x, y, width, height, neighborIndices);
 
-                float ih = 0, iv = 0;
+                float sumH = 0, sumV = 0;
                 for (int m = 0; m < 9; m++) {
                     float pixelLuma = luma[neighborIndices[m]];
-                    ih += hEdgeMatrix[m] * pixelLuma;
-                    iv += vEdgeMatrix[m] * pixelLuma;
+                    sumH += hEdgeMatrix[m] * pixelLuma;
+                    sumV += vEdgeMatrix[m] * pixelLuma;
                 }
 
-                int i = (int) (ImageMath.hypot(ih, iv) / EDGE_SCALE);
-                i = ImageMath.clamp(i);
-
+                int gray = edgeIntensity(sumH, sumV);
                 int a = inPixels[index] & 0xFF_00_00_00;
-                outPixels[index++] = a | (i << 16) | (i << 8) | i;
+                outPixels[index++] = a | (gray << 16) | (gray << 8) | gray;
             }
             pt.unitDone();
         }
@@ -181,19 +185,19 @@ public class EdgeFilter extends WholeImageFilter {
                     bv += v * b;
                 }
 
-                int r = (int) (ImageMath.hypot(rh, rv) / EDGE_SCALE);
-                int g = (int) (ImageMath.hypot(gh, gv) / EDGE_SCALE);
-                int b = (int) (ImageMath.hypot(bh, bv) / EDGE_SCALE);
-
-                r = ImageMath.clamp(r);
-                g = ImageMath.clamp(g);
-                b = ImageMath.clamp(b);
+                int r = edgeIntensity(rh, rv);
+                int g = edgeIntensity(gh, gv);
+                int b = edgeIntensity(bh, bv);
 
                 outPixels[index++] = a | (r << 16) | (g << 8) | b;
             }
             pt.unitDone();
         }
         return outPixels;
+    }
+
+    private static int edgeIntensity(float h, float v) {
+        return ImageMath.clamp((int) (ImageMath.hypot(h, v) / MAGNITUDE_DIVISOR));
     }
 
     /**
@@ -203,12 +207,12 @@ public class EdgeFilter extends WholeImageFilter {
      */
     private static void findClampedNeighborIndices(int x, int y, int width, int height, int[] neighborIndices) {
         int matrixIndex = 0;
-        for (int row = -1; row <= 1; row++) {
-            int iy = Math.clamp(y + row, 0, height - 1);
-            int ioffset = iy * width;
-            for (int col = -1; col <= 1; col++) {
-                int ix = Math.clamp(x + col, 0, width - 1);
-                neighborIndices[matrixIndex++] = ioffset + ix;
+        for (int dy = -1; dy <= 1; dy++) {
+            int iy = Math.clamp(y + dy, 0, height - 1);
+            int rowOffset = iy * width;
+            for (int dx = -1; dx <= 1; dx++) {
+                int ix = Math.clamp(x + dx, 0, width - 1);
+                neighborIndices[matrixIndex++] = rowOffset + ix;
             }
         }
     }

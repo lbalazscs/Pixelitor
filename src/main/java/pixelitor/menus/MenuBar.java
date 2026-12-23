@@ -44,6 +44,7 @@ import pixelitor.filters.transitions.BlindsTransition;
 import pixelitor.filters.transitions.CheckerboardTransition;
 import pixelitor.filters.transitions.GooTransition;
 import pixelitor.filters.transitions.ShapesGridTransition;
+import pixelitor.filters.util.AllFiltersRunner;
 import pixelitor.filters.util.FilterSearchPanel;
 import pixelitor.filters.util.Filters;
 import pixelitor.gui.*;
@@ -625,23 +626,23 @@ public class MenuBar extends JMenuBar {
     private static JMenu createColorMenu() {
         PMenu colorsMenu = new PMenu(GUIText.COLOR, 'C');
 
-        colorsMenu.addFilter(ColorBalance.NAME, ColorBalance::new, CTRL_B);
-        colorsMenu.addFilter(HueSat.NAME, HueSat::new);
-        colorsMenu.addFilter(Colorize.NAME, Colorize::new);
-        colorsMenu.addFilter(Levels.NAME, Levels::new, CTRL_L);
-        colorsMenu.addFilter(ToneCurvesFilter.NAME, ToneCurvesFilter::new, CTRL_M);
         colorsMenu.addFilter(BrightnessContrast.NAME, BrightnessContrast::new);
-        colorsMenu.addFilter(Solarize.NAME, Solarize::new);
-        colorsMenu.addFilter(Sepia.NAME, Sepia::new);
-        colorsMenu.addFilterWithoutGUI(Invert.NAME, Invert::new, CTRL_I);
         colorsMenu.addFilter(ChannelInvert.NAME, ChannelInvert::new);
         colorsMenu.addFilter(ChannelMixer.NAME, ChannelMixer::new);
+        colorsMenu.addFilter(ColorBalance.NAME, ColorBalance::new, CTRL_B);
+        colorsMenu.addFilter(Colorize.NAME, Colorize::new);
+        colorsMenu.addFilter(ToneCurvesFilter.NAME, ToneCurvesFilter::new, CTRL_M);
         colorsMenu.addFilter(Equalize.NAME, Equalize::new);
+        colorsMenu.addFilter(HueSat.NAME, HueSat::new);
+        colorsMenu.addFilterWithoutGUI(Invert.NAME, Invert::new, CTRL_I);
+        colorsMenu.addFilter(Levels.NAME, Levels::new, CTRL_L);
+        colorsMenu.addFilter(Sepia.NAME, Sepia::new);
+        colorsMenu.addFilter(Solarize.NAME, Solarize::new);
         colorsMenu.addFilter(Temperature.NAME, Temperature::new);
 
         colorsMenu.add(createExtractChannelsSubmenu());
-        colorsMenu.add(createReduceColorsSubmenu());
         colorsMenu.add(createFillSubmenu());
+        colorsMenu.add(createReduceColorsSubmenu());
 
         return colorsMenu;
     }
@@ -653,9 +654,9 @@ public class MenuBar extends JMenuBar {
 
         sub.addSeparator();
 
+        sub.add(ExtractChannelFilter.getDesaturateChannelFA());
         sub.addFilterWithoutGUI(Luminosity.NAME, Luminosity::new);
         sub.add(ExtractChannelFilter.getValueChannelFA());
-        sub.add(ExtractChannelFilter.getDesaturateChannelFA());
 
         sub.addSeparator();
 
@@ -671,8 +672,11 @@ public class MenuBar extends JMenuBar {
 
         sub.addFilter(JHQuantize.NAME, JHQuantize::new);
         sub.addFilter(Posterize.NAME, Posterize::new);
-        sub.addFilter(Threshold.NAME, Threshold::new);
+
+        sub.addSeparator();
+
         sub.addFilter(ColorThreshold.NAME, ColorThreshold::new);
+        sub.addFilter(Threshold.NAME, Threshold::new);
 
         sub.addSeparator();
 
@@ -688,6 +692,8 @@ public class MenuBar extends JMenuBar {
         sub.add(FOREGROUND.asFillFilterAction(), ALT_BACKSPACE);
         sub.add(BACKGROUND.asFillFilterAction(), CTRL_BACKSPACE);
         sub.add(TRANSPARENT.asFillFilterAction());
+
+        sub.addSeparator();
 
         sub.addFilter(ColorWheel.NAME, ColorWheel::new);
         sub.addFilter(JHFourColorGradient.NAME, JHFourColorGradient::new);
@@ -850,7 +856,7 @@ public class MenuBar extends JMenuBar {
 
         sub.add(createGMICArtisticSubmenu());
         sub.add(createGMICBlurSharpenSubmenu());
-        
+
         sub.addFilter(GMICCommand.NAME, GMICCommand::new);
         sub.addFilter(LightGlow.NAME, LightGlow::new);
         sub.addFilter(LocalNormalization.NAME, LocalNormalization::new);
@@ -1168,7 +1174,7 @@ public class MenuBar extends JMenuBar {
 
         developMenu.add(new RestrictedLayerAction("Edit 2", isSmartObject,
             layer -> ((SmartObject) layer).getSmartFilter(2).showEditUI()));
-        
+
         return developMenu;
     }
 
@@ -1201,10 +1207,10 @@ public class MenuBar extends JMenuBar {
                 Debug.debugImage(transparencyImage, "transparency image");
             }
         }));
-        
+
         sub.add(new DrawableAction("Debug getCanvasSizedSubImage()",
             dr -> Debug.debugImage(dr.getCanvasSizedSubImage())));
-        
+
         sub.add(new TaskAction("Debug Copy Brush",
             () -> CopyBrush.setDebugBrushImage(true)));
 
@@ -1292,6 +1298,7 @@ public class MenuBar extends JMenuBar {
         PMenu sub = new PMenu("Test");
 
         sub.add(new TaskAction("Instantiate All Filters", Filters::instantiateAllFilters));
+        sub.add(new TaskAction("Start All Filters", AllFiltersRunner::runAll));
 
         sub.addFilter(ParamTestFilter.NAME, ParamTestFilter::new);
 

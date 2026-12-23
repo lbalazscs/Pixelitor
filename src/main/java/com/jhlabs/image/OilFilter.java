@@ -22,152 +22,168 @@ import java.util.concurrent.Future;
 
 /**
  * A filter which produces an "oil-painting" effect.
- *
+ * <p>
+ * Each visible pixel is replaced by the average color of the most
+ * frequent intensity level within the surrounding rectangle of size
+ * (2 * radiusX + 1) x (2 * radiusY + 1), clipped at the image edges.
+ * Fully transparent pixels are ignored, and ties go to the darkest level.
+ * <p>
  * The original JH Labs implementation had three R,G,B histograms,
  * but this led to strange artifacts. The current implementation follows
  * http://supercomputingblog.com/graphics/oil-painting-algorithm/
  * to use only one intensity-histogram.
  */
 public class OilFilter extends WholeImageFilter {
-    private final int rangeX;
-    private final int rangeY;
-    private final int levels;
+    private final int radiusX;
+    private final int radiusY;
+    private final int numLevels;
 
     /**
      * Constructs an OilFilter with the specified parameters.
      *
      * @param filterName the name of the filter
-     * @param rangeX     the horizontal radius of the brush in pixels
-     * @param rangeY     the vertical radius of the brush in pixels
-     * @param levels     the number of intensity levels used when building
-     *                   the brightness histogram; higher values preserve
-     *                   more colour detail, lower values increase the
-     *                   painterly effect
+     * @param radiusX    the horizontal radius of the brush in pixels
+     * @param radiusY    the vertical radius of the brush in pixels
+     * @param numLevels  the number of intensity levels in the histogram;
+     *                   1 results in a box blur, high values group only pixels
+     *                   of very similar brightness, and values above 256
+     *                   make no further difference
      */
-    public OilFilter(String filterName, int rangeX, int rangeY, int levels) {
+    public OilFilter(String filterName, int radiusX, int radiusY, int numLevels) {
         super(filterName);
 
-        this.rangeX = rangeX;
-        this.rangeY = rangeY;
-        this.levels = levels;
+        assert radiusX >= 0 && radiusY >= 0;
+        assert numLevels > 0;
+
+        this.radiusX = radiusX;
+        this.radiusY = radiusY;
+        this.numLevels = numLevels;
     }
 
     @Override
     protected int[] filterPixels(int width, int height, int[] inPixels) {
         int[] outPixels = new int[width * height];
-        short[] bins = new short[width * height];
 
-        // precompute bins to avoid recalculating in the tight inner loops
+        // precomputed because the sliding windows visit each pixel many times
+        short[] bins = new short[inPixels.length];
         for (int i = 0; i < inPixels.length; i++) {
-            int rgb = inPixels[i];
-            bins[i] = (short) (ImageMath.calcLuminanceInt(rgb) * levels / 256);
+            bins[i] = (short) (ImageMath.calcLumaInt(inPixels[i]) * numLevels / 256);
         }
 
         pt = createProgressTracker(height);
-        Future<?>[] rowFutures = new Future[height];
+        Future<?>[] rowFutures = new Future<?>[height];
         for (int y = 0; y < height; y++) {
-            int finalY = y;
-            Runnable rowTask = () -> processRow(width, height, inPixels, outPixels, finalY, bins);
-            rowFutures[y] = ThreadPool.submit(rowTask);
+            int row = y;
+            rowFutures[y] = ThreadPool.submit(
+                () -> filterRow(width, height, inPixels, outPixels, row, bins));
         }
-
         ThreadPool.waitFor(rowFutures, pt);
         finishProgressTracker();
 
         return outPixels;
     }
 
-    // Looks at all the pixels in the neighborhood and finds the
+    // Looks at all the visible pixels in the neighborhood and finds the
     // most common brightness value. Then sets the current pixel
     // to the average color of pixels that have that brightness.
-    private void processRow(int width, int height, int[] inPixels, int[] outPixels, int y, short[] bins) {
-        // how many pixels of each intensity level are in the window
-        int[] histogram = new int[levels];
+    private void filterRow(int width, int height, int[] inPixels, int[] outPixels, int y, short[] bins) {
+        int yMin = Math.max(0, y - radiusY);
+        int yMax = Math.min(height - 1, y + radiusY);
+        var window = new BrushWindow(inPixels, bins, width, yMin, yMax, numLevels);
 
-        // sum of R, G, B values for each intensity bin
-        int[] rTotal = new int[levels];
-        int[] gTotal = new int[levels];
-        int[] bTotal = new int[levels];
-
-        // pre-calculate valid row bounds for this y
-        int rowStart = Math.max(-rangeY, -y);
-        int rowEnd = Math.min(rangeY, height - 1 - y);
-
-        // initialize the histogram for the first pixel (x = 0)
-        for (int row = rowStart; row <= rowEnd; row++) {
-            int iy = y + row;
-            for (int col = -rangeX; col <= rangeX; col++) {
-                int ix = col;
-                if (ix >= 0 && ix < width) {
-                    int index = iy * width + ix;
-                    int rgb = inPixels[index];
-                    int r = (rgb >> 16) & 0xFF;
-                    int g = (rgb >> 8) & 0xFF;
-                    int b = rgb & 0xFF;
-                    int bin = bins[index];
-                    histogram[bin] += 1;
-                    rTotal[bin] += r;
-                    gTotal[bin] += g;
-                    bTotal[bin] += b;
-                }
-            }
+        // preload all but the rightmost column of the first window
+        for (int x = 0; x < Math.min(radiusX, width); x++) {
+            window.addColumn(x);
         }
 
         int rowOffset = y * width;
         for (int x = 0; x < width; x++) {
-            // find the most frequent intensity and set the output pixel
-            int maxIndex = 0;
-            int curMax = 0;
-            for (int i = 0; i < levels; i++) {
-                if (histogram[i] > curMax) {
-                    curMax = histogram[i];
-                    maxIndex = i;
+            int entering = x + radiusX;
+            if (entering < width) {
+                window.addColumn(entering);
+            }
+            int leaving = x - radiusX - 1;
+            if (leaving >= 0) {
+                window.removeColumn(leaving);
+            }
+
+            int pixelIndex = rowOffset + x;
+            int alpha = inPixels[pixelIndex] & 0xFF_00_00_00;
+            if (alpha != 0) {
+                outPixels[pixelIndex] = alpha | window.dominantColor();
+            }
+        }
+    }
+
+    private static final class BrushWindow {
+        private final int[] inPixels;
+        private final short[] bins;
+        private final int width;
+        private final int yMin;
+        private final int yMax;
+
+        // how many pixels of each intensity level are in the window
+        private final int[] counts;
+        // sum of R, G, B values for each intensity bin
+        private final int[] redSums;
+        private final int[] greenSums;
+        private final int[] blueSums;
+
+        BrushWindow(int[] inPixels, short[] bins, int width, int yMin, int yMax, int levels) {
+            this.inPixels = inPixels;
+            this.bins = bins;
+            this.width = width;
+            this.yMin = yMin;
+            this.yMax = yMax;
+            this.counts = new int[levels];
+            this.redSums = new int[levels];
+            this.greenSums = new int[levels];
+            this.blueSums = new int[levels];
+        }
+
+        void addColumn(int x) {
+            updateColumn(x, 1);
+        }
+
+        void removeColumn(int x) {
+            updateColumn(x, -1);
+        }
+
+        // delta is 1 to add a column, -1 to remove it
+        void updateColumn(int x, int delta) {
+            int index = yMin * width + x;
+            for (int y = yMin; y <= yMax; y++, index += width) {
+                int rgb = inPixels[index];
+                if ((rgb >>> 24) == 0) {
+                    continue;
+                }
+                int bin = bins[index];
+                counts[bin] += delta;
+                redSums[bin] += delta * ((rgb >> 16) & 0xFF);
+                greenSums[bin] += delta * ((rgb >> 8) & 0xFF);
+                blueSums[bin] += delta * (rgb & 0xFF);
+            }
+        }
+
+        int dominantColor() {
+            int dominantBin = 0;
+            int dominantCount = 0;
+            for (int i = 0; i < counts.length; i++) {
+                if (counts[i] > dominantCount) {
+                    dominantCount = counts[i];
+                    dominantBin = i;
                 }
             }
 
-            int r = rTotal[maxIndex] / curMax;
-            int g = gTotal[maxIndex] / curMax;
-            int b = bTotal[maxIndex] / curMax;
-            outPixels[rowOffset + x] = (inPixels[rowOffset + x] & 0xFF_00_00_00) | (r << 16) | (g << 8) | b;
+            // the window always contains at least the (visible) current pixel
+            assert dominantCount > 0;
 
-            // slide the window for the next pixel (x + 1)
-            if (x + 1 < width) {
-                // subtract the column that is leaving the window
-                int leavingColX = x - rangeX;
-                if (leavingColX >= 0) {
-                    for (int row = rowStart; row <= rowEnd; row++) {
-                        int index = (y + row) * width + leavingColX;
-                        int rgb = inPixels[index];
-                        int r1 = (rgb >> 16) & 0xFF;
-                        int g1 = (rgb >> 8) & 0xFF;
-                        int b1 = rgb & 0xFF;
+            int half = dominantCount / 2; // for rounding to the nearest value
+            int r = (redSums[dominantBin] + half) / dominantCount;
+            int g = (greenSums[dominantBin] + half) / dominantCount;
+            int b = (blueSums[dominantBin] + half) / dominantCount;
 
-                        int bin = bins[index];
-                        histogram[bin] -= 1;
-                        rTotal[bin] -= r1;
-                        gTotal[bin] -= g1;
-                        bTotal[bin] -= b1;
-                    }
-                }
-
-                // add the column that is entering the window
-                int enteringColX = x + 1 + rangeX;
-                if (enteringColX < width) {
-                    for (int row = rowStart; row <= rowEnd; row++) {
-                        int index = (y + row) * width + enteringColX;
-                        int rgb = inPixels[index];
-                        int r1 = (rgb >> 16) & 0xFF;
-                        int g1 = (rgb >> 8) & 0xFF;
-                        int b1 = rgb & 0xFF;
-
-                        int bin = bins[index];
-                        histogram[bin] += 1;
-                        rTotal[bin] += r1;
-                        gTotal[bin] += g1;
-                        bTotal[bin] += b1;
-                    }
-                }
-            }
+            return (r << 16) | (g << 8) | b;
         }
     }
 }

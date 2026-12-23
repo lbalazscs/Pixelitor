@@ -78,6 +78,6 @@ public class UnitTestEnv {
         var fgBgColorSelector = mock(FgBgColorSelector.class);
         when(fgBgColorSelector.getFgColor()).thenReturn(Color.BLACK);
         when(fgBgColorSelector.getBgColor()).thenReturn(Color.WHITE);
-        FgBgColors.setUI(fgBgColorSelector);
+        FgBgColors.setSelector(fgBgColorSelector);
     }
 }

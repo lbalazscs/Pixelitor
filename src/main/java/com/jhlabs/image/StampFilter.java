@@ -77,7 +77,7 @@ public class StampFilter extends PointFilter {
     @Override
     public int processPixel(int x, int y, int rgb) {
         int origA = rgb & 0xFF_00_00_00;
-        int lum = ImageMath.calcLuminanceInt(rgb);
+        int lum = ImageMath.calcLumaInt(rgb);
         float f = ImageMath.smoothStep(lowerThreshold, upperThreshold, lum);
 
         int mixed = ImageMath.mixColors(f, dark, light);

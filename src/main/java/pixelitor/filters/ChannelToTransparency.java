@@ -73,7 +73,7 @@ public class ChannelToTransparency extends ParametrizedFilter {
         boolean keep = keepParam.isChecked();
 
         IntUnaryOperator extractor = switch (channel.getValue()) {
-            case LUMINOSITY -> ImageMath::calcLuminanceInt;
+            case LUMINOSITY -> ImageMath::calcLumaInt;
             case RED -> rgb -> (rgb >>> 16) & 0xFF;
             case GREEN -> rgb -> (rgb >>> 8) & 0xFF;
             case BLUE -> rgb -> rgb & 0xFF;

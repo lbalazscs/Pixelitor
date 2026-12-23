@@ -55,6 +55,11 @@ public class SliderSpinner extends JPanel implements ParamGUI {
     // the preferred numbers of major intervals for automatic ticks, in order of preference
     private static final int[] PREFERRED_INTERVAL_COUNTS = {4, 5, 6, 3, 2};
 
+    // allow 7 intervals for short labels (e.g. 1..15 -> 1, 3, 5, 7, 9, 11, 13, 15)
+    // before falling back to 3 or 2 intervals
+    private static final int[] PREFERRED_INTERVAL_COUNTS_SHORT_LABELS = {4, 5, 6, 7, 3, 2};
+    private static final int SHORT_LABEL_MAX_LENGTH = 2;
+
     /**
      * Major and minor tick spacings for a slider.
      */
@@ -390,7 +395,16 @@ public class SliderSpinner extends JPanel implements ParamGUI {
         boolean symmetric = min < 0 && max == -min;
         int span = symmetric ? max : range;
 
-        for (int intervals : PREFERRED_INTERVAL_COUNTS) {
+        // longer labels (e.g. 2000..25000) need fewer intervals to avoid overlap
+        int maxLabelLength = Math.max(
+            String.valueOf(min).length(),
+            String.valueOf(max).length()
+        );
+        int[] preferredCounts = maxLabelLength <= SHORT_LABEL_MAX_LENGTH
+            ? PREFERRED_INTERVAL_COUNTS_SHORT_LABELS
+            : PREFERRED_INTERVAL_COUNTS;
+
+        for (int intervals : preferredCounts) {
             if (range % intervals != 0) {
                 continue;
             }

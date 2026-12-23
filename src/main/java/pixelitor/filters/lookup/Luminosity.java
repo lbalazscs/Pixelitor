@@ -40,7 +40,7 @@ public class Luminosity extends Filter {
             if (alpha == 0) {
                 destPixels[i] = 0;
             } else {
-                int lum = ImageMath.calcLuminanceInt(rgb);
+                int lum = ImageMath.calcLumaInt(rgb);
                 destPixels[i] = alpha | lum << 16 | lum << 8 | lum;
             }
         }

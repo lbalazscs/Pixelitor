@@ -53,6 +53,6 @@ public class TritoneFilter extends PointFilter {
 
     @Override
     public int processPixel(int x, int y, int rgb) {
-        return lut[ImageMath.calcLuminanceInt(rgb)];
+        return lut[ImageMath.calcLumaInt(rgb)];
     }
 }

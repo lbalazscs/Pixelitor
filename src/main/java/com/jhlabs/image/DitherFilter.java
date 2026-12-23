@@ -17,7 +17,9 @@ limitations under the License.
 package com.jhlabs.image;
 
 /**
- * A filter which performs ordered dithering on an image.
+ * Ordered dithering: each value is rounded down or up to one of
+ * {@code levels} evenly spaced outputs, as decided by a tiled threshold
+ * matrix, so that the local average approximates the input.
  */
 public class DitherFilter extends PointFilter {
     /**
@@ -169,24 +171,30 @@ public class DitherFilter extends PointFilter {
     private final int[] matrix;
     private final int rows;
     private final int cols;
-    private final int[] mod;
-    private final int[] div;
-    private final int[] map;
+
+    // how many threshold values round this input up
+    private final int[] raisedCount;
+
+    private final int[] lowerLevel;
+
+    // maps the levels to actual 0..255 values
+    private final int[] levelValues;
+
     private final boolean colorDither;
 
     /**
      * Constructs a DitherFilter with all required configuration.
      *
-     * @param filterName   the name of the filter
-     * @param matrixMethod the dithering matrix type.
-     * @param levels       the number of quantization levels used for dithering
-     * @param colorDither  whether to apply dithering independently to RGB channels
-     *                     (true) or use grayscale dithering (false)
+     * @param filterName  the name of the filter
+     * @param matrixType  the dithering matrix type.
+     * @param levels      the number of quantization levels used for dithering
+     * @param colorDither whether to apply dithering independently to RGB channels
+     *                    (true) or use grayscale dithering (false)
      */
-    public DitherFilter(String filterName, int matrixMethod, int levels, boolean colorDither) {
+    public DitherFilter(String filterName, int matrixType, int levels, boolean colorDither) {
         super(filterName);
 
-        matrix = switch (matrixMethod) {
+        matrix = switch (matrixType) {
             case MATRIX_2x2 -> ditherMagic2x2Matrix;
             case MATRIX_4x4_SQUARE -> ditherMagic4x4Matrix;
             case MATRIX_4x4_ORDERED -> ditherOrdered4x4Matrix;
@@ -197,26 +205,26 @@ public class DitherFilter extends PointFilter {
             case MATRIX_CLUSTER3 -> ditherCluster3Matrix;
             case MATRIX_CLUSTER4 -> ditherCluster4Matrix;
             case MATRIX_CLUSTER8 -> ditherCluster8Matrix;
-            default -> throw new IllegalStateException("Unexpected value: " + matrixMethod);
+            default -> throw new IllegalStateException("Unexpected value: " + matrixType);
         };
 
         this.colorDither = colorDither;
 
         this.rows = this.cols = (int) Math.sqrt(matrix.length);
 
-        // map maps the levels to actual 0..255 values
-        this.map = new int[levels];
+        this.levelValues = new int[levels];
         for (int i = 0; i < levels; i++) {
-            int v = 255 * i / (levels - 1);
-            map[i] = v;
+            levelValues[i] = 255 * i / (levels - 1);
         }
 
-        this.div = new int[256]; // pre-calculates the level of a 0..255 value
-        this.mod = new int[256];
-        int rc = (rows * cols + 1);
-        for (int i = 0; i < 256; i++) {
-            div[i] = (levels - 1) * i / 256;
-            mod[i] = i * rc / 256;
+        this.lowerLevel = new int[256]; // pre-calculates the level of a 0..255 value
+        this.raisedCount = new int[256];
+        int thresholdCount = rows * cols;
+        for (int v = 0; v < 256; v++) {
+            int scaled = v * (levels - 1);
+            lowerLevel[v] = scaled / 255;
+            // position within the current band, not within 0..255
+            raisedCount[v] = (scaled % 255) * (thresholdCount + 1) / 255;
         }
     }
 
@@ -232,22 +240,23 @@ public class DitherFilter extends PointFilter {
         int row = y % rows;
 
         // the threshold value in the matrix for the current x, y position
-        int v = matrix[row * cols + col];
+        int threshold = matrix[row * cols + col];
 
         if (colorDither) {
-            int r = (rgb >> 16) & 0xFF;
-            int g = (rgb >> 8) & 0xFF;
-            int b = rgb & 0xFF;
-
-            // adding 1 to a div[x] moves it the next higher color level
-            r = map[mod[r] > v ? div[r] + 1 : div[r]];
-            g = map[mod[g] > v ? div[g] + 1 : div[g]];
-            b = map[mod[b] > v ? div[b] + 1 : div[b]];
+            int r = ditherChannel((rgb >> 16) & 0xFF, threshold);
+            int g = ditherChannel((rgb >> 8) & 0xFF, threshold);
+            int b = ditherChannel(rgb & 0xFF, threshold);
             return a | (r << 16) | (g << 8) | b;
-        } else {
-            int value = ImageMath.calcLuminanceInt(rgb);
-            int gray = map[mod[value] > v ? div[value] + 1 : div[value]];
-            return a | (gray << 16) | (gray << 8) | gray;
         }
+        int gray = ditherChannel(ImageMath.calcLumaInt(rgb), threshold);
+        return a | gray * 0x01_01_01;
+    }
+
+    private int ditherChannel(int value, int threshold) {
+        int level = lowerLevel[value];
+        if (raisedCount[value] > threshold) {
+            level++;
+        }
+        return levelValues[level];
     }
 }

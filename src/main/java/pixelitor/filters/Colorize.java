@@ -173,7 +173,7 @@ public class Colorize extends ParametrizedFilter {
 
         @Override
         protected int rampIndex(int srcRGB) {
-            float lum = ImageMath.calcLuminance(srcRGB);
+            float lum = ImageMath.calcLuma(srcRGB);
             if (briShift > 0) {
                 lum = lum * (1.0f - briShift);
                 lum += 255 - (1.0f - briShift) * 255.0f;

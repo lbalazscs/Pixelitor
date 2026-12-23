@@ -27,17 +27,20 @@ import java.awt.Color;
  * GUI code from the testing code.
  */
 public class FgBgColors {
+    public static final String FG_KEY = "FG";
+    public static final String BG_KEY = "BG";
+
     private static FgBgColorSelector selector;
 
     private FgBgColors() {
     }
 
     // during unit testing this is set to a mocked value
-    public static void setUI(FgBgColorSelector selector) {
+    public static void setSelector(FgBgColorSelector selector) {
         FgBgColors.selector = selector;
     }
 
-    public static FgBgColorSelector getUI() {
+    public static FgBgColorSelector getSelector() {
         return selector;
     }
 
@@ -90,12 +93,12 @@ public class FgBgColors {
     }
 
     public static void saveStateTo(UserPreset preset) {
-        preset.putColor("FG", getFgColor());
-        preset.putColor("BG", getBgColor());
+        preset.putColor(FG_KEY, getFgColor());
+        preset.putColor(BG_KEY, getBgColor());
     }
 
     public static void loadStateFrom(UserPreset preset, boolean notifyListeners) {
-        setFgColor(preset.getColor("FG", Color.BLACK), false);
-        setBgColor(preset.getColor("BG", Color.WHITE), notifyListeners);
+        setFgColor(preset.getColor(FG_KEY, Color.BLACK), false);
+        setBgColor(preset.getColor(BG_KEY, Color.WHITE), notifyListeners);
     }
 }

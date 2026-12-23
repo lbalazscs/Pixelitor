@@ -46,7 +46,7 @@ public enum Channel implements EnumChoice {
 
         @Override
         public double getIntensity(int rgb) {
-            return ImageMath.calcLuminanceInt(rgb);
+            return ImageMath.calcLumaInt(rgb);
         }
 
         @Override

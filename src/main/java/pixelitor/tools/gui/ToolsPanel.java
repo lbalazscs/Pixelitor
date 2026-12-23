@@ -72,7 +72,7 @@ public class ToolsPanel extends JPanel {
 
     private static JComponent createColorSelector() {
         FgBgColorSelector colorSelector = new FgBgColorSelector();
-        FgBgColors.setUI(colorSelector);
+        FgBgColors.setSelector(colorSelector);
         return colorSelector;
     }
 

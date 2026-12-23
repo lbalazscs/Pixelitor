@@ -146,7 +146,7 @@ public class GlintFilter extends AbstractBufferedImageOp {
             getRGB(src, 0, y, width, 1, pixels);
             for (int x = 0; x < width; x++) {
                 int rgb = pixels[x];
-                int lum = ImageMath.calcLuminanceInt(rgb);
+                int lum = ImageMath.calcLumaInt(rgb);
                 if (lum < threshold) {
                     // the mask is black if the lightness is lower than the threshold
                     pixels[x] = 0xFF_00_00_00;

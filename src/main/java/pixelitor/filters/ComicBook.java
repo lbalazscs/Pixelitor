@@ -88,7 +88,7 @@ public class ComicBook extends ParametrizedFilter {
 
         for (int i = 0; i < srcPixels.length; i++) {
             int rgb = srcPixels[i];
-            int lum = ImageMath.calcLuminanceInt(rgb);
+            int lum = ImageMath.calcLumaInt(rgb);
             outPixels[i] = packSingleValue(lum);
         }
 

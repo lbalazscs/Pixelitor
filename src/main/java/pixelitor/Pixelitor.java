@@ -112,7 +112,7 @@ public class Pixelitor {
 
         // ensure that after GUI initialization the focus isn't grabbed
         // by a text field, and keyboard shortcuts work properly
-        FgBgColors.getUI().requestFocus();
+        FgBgColors.getSelector().requestFocus();
 
         TipsOfTheDay.showTips(mainWindow, false);
 

@@ -23,10 +23,10 @@ import pixelitor.utils.EnumChoice;
  * The tonal range affected by a filter.
  */
 enum TonalRange implements EnumChoice {
-    EVERYTHING("Everything"),
-    SHADOWS("Shadows"),
-    MIDTONES("Midtones"),
-    HIGHLIGHTS("Highlights");
+    EVERYTHING("Everything"), // the same strength everywhere
+    SHADOWS("Shadows"),       // linear ramp from 1 (black) to 0 (white)
+    MIDTONES("Midtones"),     // triangle that peaks at mid-gray
+    HIGHLIGHTS("Highlights"); // linear ramp from 0 (black) to 1 (white)
 
     private final String displayName;
 

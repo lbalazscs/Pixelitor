@@ -39,6 +39,7 @@ import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
@@ -118,7 +119,7 @@ public class Colors {
     }
 
     public static Color toGray(Color c) {
-        int gray = ImageMath.calcLuminanceInt(c.getRGB());
+        int gray = ImageMath.calcLumaInt(c.getRGB());
         return new Color(gray, gray, gray, c.getAlpha());
     }
 
@@ -132,8 +133,7 @@ public class Colors {
     }
 
     public static String toHtmlHex(Color c) {
-        boolean includeAlpha = c.getAlpha() != 255;
-        return toHtmlHex(c, includeAlpha);
+        return toHtmlHex(c, c.getAlpha() != 255);
     }
 
     public static String toHtmlHex(Color c, boolean includeAlpha) {
@@ -150,23 +150,16 @@ public class Colors {
         if (text.length() != 8) {
             throw new IllegalArgumentException("text = " + text);
         }
-        return new Color(
-            // NumberFormatException is a subclass of IllegalArgumentException
-            parseInt(text.substring(0, 2), 16),
-            parseInt(text.substring(2, 4), 16),
-            parseInt(text.substring(4, 6), 16),
-            parseInt(text.substring(6, 8), 16));
+        int rgba = HexFormat.fromHexDigits(text);
+        int argb = Integer.rotateRight(rgba, 8); // RGBA -> ARGB
+        return new Color(argb, true);
     }
 
     public static Color fromHtmlHexRgb(String text) {
         if (text.length() != 6) {
             throw new IllegalArgumentException("text = " + text);
         }
-        return new Color(
-            // NumberFormatException is a subclass of IllegalArgumentException
-            parseInt(text.substring(0, 2), 16),
-            parseInt(text.substring(2, 4), 16),
-            parseInt(text.substring(4, 6), 16));
+        return new Color(HexFormat.fromHexDigits(text));
     }
 
     /**
@@ -267,7 +260,7 @@ public class Colors {
 
         // try rgb(163, 69, 151) format
         if (text.regionMatches(true, 0, "rgb(", 0, 4) && text.endsWith(")")) {
-            String[] components = text.substring(4, text.length() - 1).split(",");
+            String[] components = text.substring(4, text.length() - 1).split(",", -1);
             if (components.length == 3) {
                 return new Color(
                     parseInt(components[0].trim()),
@@ -403,6 +396,13 @@ public class Colors {
     }
 
     /**
+     * Returns an opaque version of the given color.
+     */
+    public static Color toOpaque(Color c) {
+        return c.getAlpha() == 255 ? c : new Color(c.getRGB());
+    }
+
+    /**
      * Formats a color's value in the format expected by G'MIC.
      */
     public static String formatGmic(Color c) {
@@ -426,9 +426,12 @@ public class Colors {
         ColorSwatch swatch = new ColorSwatch(initial, SWATCH_BUTTON_SIZE);
         swatch.setName(title);
         Consumer<Color> apply = c -> {
-            swatch.setForeground(c);
-            swatch.paintImmediately(0, 0, SWATCH_BUTTON_SIZE, SWATCH_BUTTON_SIZE);
-            colorSetter.accept(c);
+            // not every color source respects the dialog's alpha restriction
+            Color newColor = allowAlpha ? c : toOpaque(c);
+            swatch.setForeground(newColor);
+            // show the new color before the potentially slow setter runs
+            GUIUtils.paintImmediately(swatch);
+            colorSetter.accept(newColor);
         };
         GUIUtils.addClickAction(swatch, () ->
             selectColorWithDialog(parent, title, colorSource.get(), allowAlpha, apply));

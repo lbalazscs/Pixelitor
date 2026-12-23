@@ -35,7 +35,7 @@ public class LaplaceFilter extends AbstractBufferedImageOp {
     private static void brightness(int[] row) {
         for (int i = 0; i < row.length; i++) {
             int rgb = row[i];
-            row[i] = ImageMath.calcLuminanceInt(rgb);
+            row[i] = ImageMath.calcLumaInt(rgb);
         }
     }
 

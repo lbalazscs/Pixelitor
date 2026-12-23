@@ -17,6 +17,7 @@
 
 package pixelitor.filters.lookup;
 
+import com.jhlabs.image.ImageMath;
 import com.jhlabs.image.PointFilter;
 import pixelitor.colors.ColorSpaces;
 import pixelitor.filters.ParametrizedFilter;
@@ -43,19 +44,20 @@ import static java.awt.Color.MAGENTA;
  */
 public class Temperature extends ParametrizedFilter {
     @Serial
-    private static final long serialVersionUID = -6150384471029568213L;
+    private static final long serialVersionUID = 1L;
 
     public static final String NAME = "Temperature";
 
     private static final Color COOL_COLOR = new Color(64, 128, 240);
     private static final Color WARM_COLOR = new Color(255, 160, 0);
 
+    // blue would be negative at about 1900 K and below
     private static final int MIN_KELVIN = 2000;
     private static final int NEUTRAL_KELVIN = 6500;
     private static final int MAX_KELVIN = 12000;
 
     // the change of the green channel (in stops) at the maximal tint
-    private static final double MAX_TINT_STOPS = 0.5;
+    private static final double MAX_TINT_STOPS = 1.5;
 
     private final EnumParam<ColorSpace> colorSpace = ColorSpace.asParam();
     private final EnumParam<TonalRange> affect = new EnumParam<>("Affect", TonalRange.class);
@@ -91,13 +93,15 @@ public class Temperature extends ParametrizedFilter {
             return ImageUtils.copyImage(src);
         }
 
+        Gains gains = calcGains(kelvin, tintValue / 100.0);
         boolean preserve = preserveLuminosity.isChecked();
-        double[] gains = calcGains(kelvin, tintValue / 100.0, preserve);
+        TonalRange tonalRange = affect.getValue();
         boolean premultiplied = src.isAlphaPremultiplied();
 
         PointFilter filter = switch (colorSpace.getSelected()) {
-            case SRGB -> new SrgbFilter(gains, affect.getValue(), premultiplied);
-            case OKLAB -> new OklabFilter(gains, affect.getValue(), preserve, premultiplied);
+            case SRGB -> new SrgbFilter(
+                preserve ? gains.withUnitLuminance() : gains, tonalRange, premultiplied);
+            case OKLAB -> new OklabFilter(gains, tonalRange, preserve, premultiplied);
         };
         return filter.filter(src, null);
     }
@@ -113,30 +117,31 @@ public class Temperature extends ParametrizedFilter {
     }
 
     /**
+     * Linear RGB channel multipliers.
+     */
+    private record Gains(double r, double g, double b) {
+        /**
+         * Normalizes the gains so that grays keep their luminance (unless a channel clips).
+         */
+        Gains withUnitLuminance() {
+            double y = ImageMath.calcLuminance(r, g, b);
+            return new Gains(r / y, g / y, b / y);
+        }
+    }
+
+    /**
      * Calculates the linear RGB multipliers corresponding to the given settings.
      */
-    private static double[] calcGains(double kelvin, double tint, boolean preserveLuminosity) {
+    private static Gains calcGains(double kelvin, double tint) {
         double[] neutral = blackbodyToLinearRgb(NEUTRAL_KELVIN);
         double[] light = blackbodyToLinearRgb(kelvin);
 
-        double r = neutral[0] / light[0];
-        double g = neutral[1] / light[1];
-        double b = neutral[2] / light[2];
+        double greenRatio = neutral[1] / light[1]; // temperature leaves green unchanged
 
-        // the temperature shouldn't change the green channel
-        r /= g;
-        b /= g;
-        g = Math.pow(2.0, -MAX_TINT_STOPS * tint);
-
-        if (preserveLuminosity) {
-            // normalize so that the luminance of grays doesn't change
-            double luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-            r /= luminance;
-            g /= luminance;
-            b /= luminance;
-        }
-
-        return new double[]{r, g, b};
+        return new Gains(
+            neutral[0] / light[0] / greenRatio,
+            Math.pow(2.0, -MAX_TINT_STOPS * tint),
+            neutral[2] / light[2] / greenRatio);
     }
 
     /**
@@ -198,18 +203,8 @@ public class Temperature extends ParametrizedFilter {
                 return 0;
             }
 
-            int halfA = a >> 1;
-            int r = Math.min(255, (((rgb >> 16) & 0xFF) * 255 + halfA) / a);
-            int g = Math.min(255, (((rgb >> 8) & 0xFF) * 255 + halfA) / a);
-            int b = Math.min(255, ((rgb & 0xFF) * 255 + halfA) / a);
-
-            int result = adjust((r << 16) | (g << 8) | b);
-
-            r = (((result >> 16) & 0xFF) * a + 127) / 255;
-            g = (((result >> 8) & 0xFF) * a + 127) / 255;
-            b = ((result & 0xFF) * a + 127) / 255;
-
-            return (a << 24) | (r << 16) | (g << 8) | b;
+            int adjusted = adjust(ImageMath.unpremultiply(rgb));
+            return ImageMath.premultiply((rgb & 0xFF_00_00_00) | (adjusted & 0x00_FF_FF_FF));
         }
 
         /**
@@ -227,18 +222,18 @@ public class Temperature extends ParametrizedFilter {
         private final byte[] greenLut = new byte[256 * 256];
         private final byte[] blueLut = new byte[256 * 256];
 
-        SrgbFilter(double[] gains, TonalRange tonalRange, boolean premultiplied) {
+        SrgbFilter(Gains gains, TonalRange tonalRange, boolean premultiplied) {
             super(premultiplied);
 
-            for (int luminance = 0; luminance < 256; luminance++) {
-                float weight = tonalRange.weight(luminance / 255.0f);
+            for (int luma = 0; luma < 256; luma++) {
+                float weight = tonalRange.weight(luma / 255.0f);
 
-                double rGain = 1.0 + weight * (gains[0] - 1.0);
-                double gGain = 1.0 + weight * (gains[1] - 1.0);
-                double bGain = 1.0 + weight * (gains[2] - 1.0);
+                double rGain = 1.0 + weight * (gains.r() - 1.0);
+                double gGain = 1.0 + weight * (gains.g() - 1.0);
+                double bGain = 1.0 + weight * (gains.b() - 1.0);
 
                 for (int value = 0; value < 256; value++) {
-                    int index = (luminance << 8) | value;
+                    int index = (luma << 8) | value;
                     double linear = ColorSpaces.SRGB_TO_LINEAR_LUT[value];
 
                     redLut[index] = (byte) ColorSpaces.linearToSrgbInt(linear * rGain);
@@ -255,17 +250,18 @@ public class Temperature extends ParametrizedFilter {
             int b = rgb & 0xFF;
 
             // the offset of the table row belonging to this luminance
-            int row = ((77 * r + 150 * g + 29 * b) >> 8) << 8;
+            int offset = ImageMath.calcLumaInt(r, g, b) << 8;
 
-            return ((redLut[row | r] & 0xFF) << 16)
-                | ((greenLut[row | g] & 0xFF) << 8)
-                | (blueLut[row | b] & 0xFF);
+            return ((redLut[offset | r] & 0xFF) << 16)
+                | ((greenLut[offset | g] & 0xFF) << 8)
+                | (blueLut[offset | b] & 0xFF);
         }
     }
 
     /**
-     * The better mode: shifts the a and b channels of Oklab, and keeps the
-     * perceived lightness exactly if luminosity preservation is requested.
+     * The better mode: shifts the a and b channels of Oklab. If luminosity
+     * preservation is requested, it keeps the perceived lightness, except where
+     * the result falls outside the sRGB gamut and gets clipped.
      */
     private static class OklabFilter extends AlphaPreservingFilter {
         private final float lScale;
@@ -273,16 +269,18 @@ public class Temperature extends ParametrizedFilter {
         private final float bShift;
         private final TonalRange tonalRange;
 
-        OklabFilter(double[] gains, TonalRange tonalRange,
+        OklabFilter(Gains gains, TonalRange tonalRange,
                     boolean preserveLuminosity, boolean premultiplied) {
             super(premultiplied);
 
             // where the gains would move the white point
-            float[] white = ColorSpaces.linearRgbToOklab(gains[0], gains[1], gains[2]);
+            float[] white = ColorSpaces.linearRgbToOklab(gains.r(), gains.g(), gains.b());
 
-            lScale = preserveLuminosity ? 1.0f : white[0];
-            aShift = white[1];
-            bShift = white[2];
+            // if luminosity is preserved, rescale the whole white point to L = 1
+            float norm = preserveLuminosity ? white[0] : 1.0f;
+            lScale = white[0] / norm;
+            aShift = white[1] / norm;
+            bShift = white[2] / norm;
             this.tonalRange = tonalRange;
         }
 
@@ -290,7 +288,7 @@ public class Temperature extends ParametrizedFilter {
         protected int adjust(int rgb) {
             float[] oklab = ColorSpaces.srgbToOklab(rgb);
             float l = oklab[0];
-            float weight = tonalRange.weight(l);
+            float weight = tonalRange.weight(ImageMath.calcLumaInt(rgb) / 255.0f); // the shifts below still use l
 
             // the shifts are proportional to the lightness, so black stays black
             return ColorSpaces.oklabToSrgb(

@@ -71,10 +71,6 @@ public class FgBgColorSelector extends JLayeredPane {
     private static final int ICON_PADDING = 2;
     private static final int ICON_SIZE = BIG_BUTTON_SIZE - ICON_PADDING * 2;
 
-    private Action randomizeColorsAction;
-    private Action resetToDefaultAction;
-    private Action swapColorsAction;
-
     public FgBgColorSelector() {
         setLayout(null);
 
@@ -86,16 +82,18 @@ public class FgBgColorSelector extends JLayeredPane {
         bgColorIcon = new ColorIcon(initialBg, ICON_SIZE, ICON_SIZE);
         initBgButton();
 
-        initResetButton();
-        initSwapColorsButton();
-        initRandomizeButton();
+        addSmallButton(0, "Reset to Default Colors (D)", DEFAULTS_BUTTON_NAME,
+            'D', new TaskAction(this::setDefaultColors));
+        addSmallButton(1, "Swap Colors (X)", SWAP_BUTTON_NAME,
+            'X', new TaskAction(this::swapColors));
+        addSmallButton(2, "Randomize Colors (R)", RANDOMIZE_BUTTON_NAME,
+            'R', new TaskAction(this::randomizeColors));
 
         configureSize();
 
         setFgColor(initialFg, false);
         setBgColor(initialBg, false);
 
-        setupKeyboardShortcuts();
         Themes.addThemeChangeListener(_ -> themeChanged());
     }
 
@@ -154,28 +152,17 @@ public class FgBgColorSelector extends JLayeredPane {
         return popup;
     }
 
-    private void initResetButton() {
-        resetToDefaultAction = new TaskAction(this::setDefaultColors);
-
-        JButton resetButton = new JButton();
-        initButton(resetButton, "Reset to Default Colors (D)",
-            SMALL_BUTTON_SIZE, 1, DEFAULTS_BUTTON_NAME,
-            resetToDefaultAction);
-        resetButton.setLocation(0, 0);
+    private void addSmallButton(int column, String toolTip, String name,
+                                char hotkey, Action action) {
+        JButton button = new JButton();
+        initButton(button, toolTip, SMALL_BUTTON_SIZE, 1, name, action);
+        button.setLocation(column * SMALL_BUTTON_SIZE, 0);
+        GlobalEvents.registerHotkey(hotkey, action);
     }
 
     public void setDefaultColors() {
         setFgColor(BLACK, false);
         setBgColor(WHITE, true);
-    }
-
-    private void initSwapColorsButton() {
-        swapColorsAction = new TaskAction(this::swapColors);
-
-        JButton swapButton = new JButton();
-        initButton(swapButton, "Swap Colors (X)",
-            SMALL_BUTTON_SIZE, 1, SWAP_BUTTON_NAME, swapColorsAction);
-        swapButton.setLocation(SMALL_BUTTON_SIZE, 0);
     }
 
     private void swapColors() {
@@ -185,15 +172,6 @@ public class FgBgColorSelector extends JLayeredPane {
         // skip color history and notify the listeners only once
         setFgColor(newFgColor, false, false);
         setBgColor(newBgColor, true, false);
-    }
-
-    private void initRandomizeButton() {
-        randomizeColorsAction = new TaskAction(this::randomizeColors);
-
-        JButton randomizeButton = new JButton();
-        initButton(randomizeButton, "Randomize Colors (R)",
-            SMALL_BUTTON_SIZE, 1, RANDOMIZE_BUTTON_NAME, randomizeColorsAction);
-        randomizeButton.setLocation(2 * SMALL_BUTTON_SIZE, 0);
     }
 
     private void configureSize() {
@@ -212,6 +190,8 @@ public class FgBgColorSelector extends JLayeredPane {
         button.addActionListener(action);
         button.setToolTipText(toolTip);
         button.setName(name);
+
+        // boxing is required: add(Component, int) would treat it as an index
         add(button, Integer.valueOf(layer));
     }
 
@@ -270,6 +250,9 @@ public class FgBgColorSelector extends JLayeredPane {
 
     private void setColor(Color color, boolean fg,
                           boolean notifyListeners, boolean addToHistory) {
+        // prevents the pasting of translucent colors
+        color = Colors.toOpaque(color);
+
         Color displayColor;
         if (editingMask) {
             displayColor = Colors.toGray(color);
@@ -316,12 +299,6 @@ public class FgBgColorSelector extends JLayeredPane {
         bgButton.setBackground(newColor);
     }
 
-    private void setupKeyboardShortcuts() {
-        GlobalEvents.registerHotkey('D', resetToDefaultAction);
-        GlobalEvents.registerHotkey('X', swapColorsAction);
-        GlobalEvents.registerHotkey('R', randomizeColorsAction);
-    }
-
     /**
      * Notifies this component that the layer's mask editing mode has changed.
      */
@@ -343,14 +320,11 @@ public class FgBgColorSelector extends JLayeredPane {
     }
 
     /**
-     * Re-initializes components when the application theme has changed.
+     * Updates the button icons when the application theme has changed.
      */
     private void themeChanged() {
-        remove(fgButton);
-        remove(bgButton);
-        initFgButton();
-        initBgButton();
-        updateFgButtonColor(getFgColor());
-        updateBgButtonColor(getBgColor());
+        boolean nimbus = Themes.getActive().isNimbus();
+        fgButton.setIcon(nimbus ? null : fgColorIcon);
+        bgButton.setIcon(nimbus ? null : bgColorIcon);
     }
 }

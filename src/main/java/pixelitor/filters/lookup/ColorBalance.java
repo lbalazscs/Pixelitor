@@ -22,8 +22,6 @@ import com.jhlabs.image.PointFilter;
 import pixelitor.colors.ColorSpaces;
 import pixelitor.filters.ParametrizedFilter;
 import pixelitor.filters.gui.EnumParam;
-import pixelitor.filters.gui.IntChoiceParam;
-import pixelitor.filters.gui.IntChoiceParam.Item;
 import pixelitor.filters.gui.RangeWithColorsParam;
 import pixelitor.filters.util.Channel;
 import pixelitor.filters.util.ColorSpace;
@@ -45,11 +43,6 @@ public class ColorBalance extends ParametrizedFilter {
 
     public static final String NAME = i18n("color_balance");
 
-    private static final int EVERYTHING = 0;
-    private static final int SHADOWS = 1;
-    private static final int MIDTONES = 2;
-    private static final int HIGHLIGHTS = 4;
-
     private static final int LUT_TABLE_SIZE = 256;
     private static final String CYAN_RED_TEXT = i18n("cyan") + "-" + i18n("red");
     private static final String MAGENTA_GREEN_TEXT = i18n("magenta") + "-" + i18n("green");
@@ -57,12 +50,7 @@ public class ColorBalance extends ParametrizedFilter {
 
     private final EnumParam<ColorSpace> colorSpace = ColorSpace.asParam();
 
-    private final IntChoiceParam affect = new IntChoiceParam("Affect", new Item[]{
-        new Item("Everything", EVERYTHING),
-        new Item("Shadows", SHADOWS),
-        new Item("Midtones", MIDTONES),
-        new Item("Highlights", HIGHLIGHTS),
-    });
+    private final EnumParam<TonalRange> affect = new EnumParam<>("Affect", TonalRange.class);
 
     private final RangeWithColorsParam range1 = new RangeWithColorsParam(CYAN, RED,
         CYAN_RED_TEXT, -100, 0, 100);
@@ -123,14 +111,16 @@ public class ColorBalance extends ParametrizedFilter {
             return ImageUtils.copyImage(src);
         }
 
+        TonalRange range = affect.getSelected();
+
         return switch (colorSpace.getSelected()) {
             case SRGB -> {
-                var lookup = createLookup(p1, p2, p3, affect.getValue());
+                var lookup = createLookup(p1, p2, p3, range);
                 var filterOp = lookup.asFastLookupOp();
                 yield filterOp.filter(src, null);
             }
             case OKLAB -> {
-                var filter = new OklabColorBalanceFilter(p1, p2, p3, affect.getValue());
+                var filter = new OklabColorBalanceFilter(p1, p2, p3, range);
                 yield filter.filter(src, null);
             }
         };
@@ -146,28 +136,28 @@ public class ColorBalance extends ParametrizedFilter {
         return false;
     }
 
-    private static RGBLookup createLookup(float cyanRed, float magentaGreen, float yellowBlue, int affect) {
+    private static RGBLookup createLookup(float cyanRed, float magentaGreen, float yellowBlue,
+                                          TonalRange range) {
         short[] redMapping = new short[LUT_TABLE_SIZE];
         short[] greenMapping = new short[LUT_TABLE_SIZE];
         short[] blueMapping = new short[LUT_TABLE_SIZE];
 
         setupMappings(redMapping, greenMapping, blueMapping,
-            cyanRed, magentaGreen, yellowBlue, affect);
+            cyanRed, magentaGreen, yellowBlue, range);
 
         return new RGBLookup(redMapping, greenMapping, blueMapping);
     }
 
     private static void setupMappings(short[] redMap, short[] greenMap, short[] blueMap,
-                                      float cyanRed, float magentaGreen, float yellowBlue, int affect) {
+                                      float cyanRed, float magentaGreen, float yellowBlue,
+                                      TonalRange range) {
         // pre-calculate the color adjustments for each channel
         float rAdj = cyanRed - magentaGreen / 2.0f - yellowBlue / 2.0f;
         float gAdj = magentaGreen - cyanRed / 2.0f - yellowBlue / 2.0f;
         float bAdj = yellowBlue - cyanRed / 2.0f - magentaGreen / 2.0f;
 
-        float[] affectFactor = createAffectLut(affect);
-
         for (int i = 0; i < LUT_TABLE_SIZE; i++) {
-            float factor = (affectFactor == null) ? 1.0f : affectFactor[i];
+            float factor = range.weight((float) i / (LUT_TABLE_SIZE - 1));
 
             // calculate the new color value, clamp it to the 0-255 range, and store in the map
             redMap[i] = (short) ImageMath.clamp((int) (i + rAdj * factor));
@@ -176,80 +166,30 @@ public class ColorBalance extends ParametrizedFilter {
         }
     }
 
-    private static float[] createAffectLut(int affect) {
-        return switch (affect) {
-            case EVERYTHING -> null;
-            case SHADOWS -> calcAffectLutForShadows();
-            case MIDTONES -> calcAffectLutForMidtones();
-            case HIGHLIGHTS -> calcAffectLutForHighlights();
-            default -> throw new IllegalArgumentException("affect = " + affect);
-        };
-    }
-
-    // creates a linear ramp from 1.0 to 0.0, affecting shadows more
-    private static float[] calcAffectLutForShadows() {
-        float[] affectFactor = new float[LUT_TABLE_SIZE];
-        for (int i = 0; i < LUT_TABLE_SIZE; i++) {
-            affectFactor[i] = 1.0f - ((float) i / (LUT_TABLE_SIZE - 1));
-        }
-        return affectFactor;
-    }
-
-    // creates a triangular ramp that peaks at mid-gray
-    private static float[] calcAffectLutForMidtones() {
-        float[] affectFactor = new float[LUT_TABLE_SIZE];
-        for (int i = 0; i < LUT_TABLE_SIZE; i++) {
-            float highlightFactor = (float) i / (LUT_TABLE_SIZE - 1);
-            if (i <= LUT_TABLE_SIZE / 2) {
-                affectFactor[i] = 2.0f * highlightFactor;
-            } else {
-                affectFactor[i] = 2.0f * (1.0f - highlightFactor);
-            }
-        }
-        return affectFactor;
-    }
-
-    // creates a linear ramp from 0.0 to 1.0, affecting highlights more
-    private static float[] calcAffectLutForHighlights() {
-        float[] affectFactor = new float[LUT_TABLE_SIZE];
-        for (int i = 0; i < LUT_TABLE_SIZE; i++) {
-            affectFactor[i] = (float) i / (LUT_TABLE_SIZE - 1);
-        }
-        return affectFactor;
-    }
-
-    private static float getAffectFactor(float l, int affect) {
-        return switch (affect) {
-            case EVERYTHING -> 1.0f;
-            case SHADOWS -> 1.0f - l;
-            case MIDTONES -> 1.0f - 2.0f * Math.abs(l - 0.5f);
-            case HIGHLIGHTS -> l;
-            default -> throw new IllegalArgumentException("affect = " + affect);
-        };
-    }
-
     private static class OklabColorBalanceFilter extends PointFilter {
         private final float aAdj;
         private final float bAdj;
         private final float lAdj;
-        private final int affect;
+        private final TonalRange range;
 
-        public OklabColorBalanceFilter(float greenRed, float blueYellow, float darkLight, int affect) {
+        public OklabColorBalanceFilter(float greenRed, float blueYellow, float darkLight,
+                                       TonalRange range) {
             super(NAME);
             // scale [-100, 100] to a reasonable adjustment range for Oklab channels
             this.aAdj = greenRed / 250.0f;   // maps to [-0.4, 0.4]
             this.bAdj = blueYellow / 250.0f; // maps to [-0.4, 0.4]
             this.lAdj = darkLight / 125.0f;   // maps to [-0.8, 0.8]
 
-            this.affect = affect;
+            this.range = range;
         }
 
         @Override
         public int processPixel(int x, int y, int rgb) {
+            int alpha = rgb & 0xFF_00_00_00;
             float[] oklab = ColorSpaces.srgbToOklab(rgb);
 
             float l = oklab[0];
-            float affectFactor = getAffectFactor(l, affect);
+            float affectFactor = range.weight(l);
 
             // apply adjustments to L, a, b channels
             oklab[0] += lAdj * affectFactor;
@@ -259,7 +199,8 @@ public class ColorBalance extends ParametrizedFilter {
             // clamp lightness to its valid [0, 1] range
             oklab[0] = ImageMath.clamp01(oklab[0]);
 
-            return ColorSpaces.oklabToSrgb(oklab);
+            int newRgb = ColorSpaces.oklabToSrgb(oklab[0], oklab[1], oklab[2]);
+            return alpha | (newRgb & 0x00_FF_FF_FF);
         }
     }
 }

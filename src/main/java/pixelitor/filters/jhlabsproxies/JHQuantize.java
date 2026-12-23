@@ -34,7 +34,7 @@ public class JHQuantize extends ParametrizedFilter {
     @Serial
     private static final long serialVersionUID = 8187472652067667061L;
 
-    private final RangeParam numColors = new RangeParam("Number of Colors", 2, 2, 256);
+    private final RangeParam numColors = new RangeParam("Number of Colors", 2, 2, 256).withTicks(64, 32);
     private final BooleanParam dither = new BooleanParam("Dither");
     private final BooleanParam serpentine = new BooleanParam("Dither with Serpentine");
 

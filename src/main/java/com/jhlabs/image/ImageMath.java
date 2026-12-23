@@ -39,78 +39,67 @@ public class ImageMath {
     }
 
     /**
-     * Apply a bias to a number in the unit interval, moving numbers towards 0 or 1
-     * according to the bias parameter.
+     * Apply a bias to a number in the unit interval, moving numbers
+     * towards 0 or 1 according to the bias parameter.
      *
-     * @param a the number to bias
-     * @param b the bias parameter. 0.5 means no change, smaller values bias towards 0, larger towards 1.
+     * @param x    the number to bias
+     * @param bias the bias. 0.5 means no change, smaller values bias towards 0, larger towards 1.
      * @return the output value
      */
-    public static float bias(float a, float b) {
-        return a / ((1.0f / b - 2) * (1.0f - a) + 1);
+    public static float bias(float x, float bias) {
+        return x / ((1.0f / bias - 2) * (1.0f - x) + 1);
     }
 
     /**
      * A variant of the gamma function.
      *
-     * @param a the number to apply gain to
-     * @param b the gain parameter. 0.5 means no change, smaller values reduce gain, larger values increase gain.
+     * @param x    the number to apply gain to
+     * @param gain the gain. 0.5 means no change, smaller values
+     *             increase midtone contrast, larger values reduce it.
      * @return the output value
      */
-    public static float gain(float a, float b) {
-        float c = (1.0f / b - 2.0f) * (1.0f - 2.0f * a);
-        if (a < 0.5) {
-            return a / (c + 1.0f);
+    public static float gain(float x, float gain) {
+        float c = (1.0f / gain - 2.0f) * (1.0f - 2.0f * x);
+        if (x < 0.5) {
+            return x / (c + 1.0f);
         } else {
-            return (c - a) / (c - 1.0f);
+            return (c - x) / (c - 1.0f);
         }
     }
 
     /**
      * The step function. Returns 0 below a threshold, 1 above.
      *
-     * @param a the threshold position
-     * @param x the input parameter
+     * @param th the threshold position
+     * @param x  the input parameter
      * @return the output value - 0 or 1
      */
-    public static float step(float a, float x) {
-        return (x < a) ? 0.0f : 1.0f;
-    }
-
-    /**
-     * The pulse function. Returns 1 between two thresholds, 0 outside.
-     *
-     * @param a the lower threshold position
-     * @param b the upper threshold position
-     * @param x the input parameter
-     * @return the output value - 0 or 1
-     */
-    public static float pulse(float a, float b, float x) {
-        return (x < a || x >= b) ? 0.0f : 1.0f;
+    public static float step(float th, float x) {
+        return (x < th) ? 0.0f : 1.0f;
     }
 
     /**
      * A smoothed pulse function. A cubic function is used to smooth the step between two thresholds.
      *
-     * @param a1 the lower threshold position for the start of the pulse
-     * @param a2 the upper threshold position for the start of the pulse
-     * @param b1 the lower threshold position for the end of the pulse
-     * @param b2 the upper threshold position for the end of the pulse
+     * @param lts the lower threshold position for the start of the pulse
+     * @param uts the upper threshold position for the start of the pulse
+     * @param lte the lower threshold position for the end of the pulse
+     * @param ute the upper threshold position for the end of the pulse
      * @param x  the input parameter
      * @return the output value
      */
-    public static float smoothPulse(float a1, float a2, float b1, float b2, float x) {
-        if (x < a1 || x >= b2) {
+    public static float smoothPulse(float lts, float uts, float lte, float ute, float x) {
+        if (x < lts || x >= ute) {
             return 0;
         }
-        if (x >= a2) {
-            if (x < b1) {
+        if (x >= uts) {
+            if (x < lte) {
                 return 1.0f;
             }
-            x = (x - b1) / (b2 - b1);
+            x = (x - lte) / (ute - lte);
             return 1.0f - smoothStep01(x);
         }
-        x = (x - a1) / (a2 - a1);
+        x = (x - lts) / (uts - lts);
         return smoothStep01(x);
     }
 
@@ -119,19 +108,19 @@ public class ImageMath {
      * step between two thresholds.
      * It smoothly interpolates between 0 and 1 as x moves from a to b.
      *
-     * @param a the lower threshold position
-     * @param b the upper threshold position
+     * @param lt the lower threshold position
+     * @param ut the upper threshold position
      * @param x the input parameter
      * @return the output value
      */
-    public static float smoothStep(float a, float b, float x) {
-        if (x < a) {
+    public static float smoothStep(float lt, float ut, float x) {
+        if (x < lt) {
             return 0;
         }
-        if (x >= b) {
+        if (x >= ut) {
             return 1;
         }
-        x = (x - a) / (b - a);
+        x = (x - lt) / (ut - lt);
         return smoothStep01(x);
     }
 
@@ -150,14 +139,14 @@ public class ImageMath {
     }
 
     // smooth step with doubles
-    public static double smoothStep(double a, double b, double x) {
-        if (x < a) {
+    public static double smoothStep(double lt, double ut, double x) {
+        if (x < lt) {
             return 0;
         }
-        if (x >= b) {
+        if (x >= ut) {
             return 1;
         }
-        x = (x - a) / (b - a);
+        x = (x - lt) / (ut - lt);
         return smoothStep01(x);
     }
 
@@ -173,28 +162,6 @@ public class ImageMath {
      */
     public static double smootherStep01(double x) {
         return x * x * x * (x * (x * 6 - 15) + 10);
-    }
-
-    /**
-     * A "circle up" function. Returns y on a unit circle given 1-x. Useful for forming bevels.
-     *
-     * @param x the input parameter in the range [0, 1]
-     * @return the output value
-     */
-    public static float circleUp(float x) {
-        assert x >= 0.0f && x <= 1.0f : "x must be in [0, 1], got: " + x;
-        return (float) Math.sqrt(x * (2.0f - x));
-    }
-
-    /**
-     * A "circle down" function. Returns 1-y on a unit circle given x. Useful for forming bevels.
-     *
-     * @param x the input parameter in the range [0, 1]
-     * @return the output value
-     */
-    public static float circleDown(float x) {
-        assert x >= 0.0f && x <= 1.0f : "x must be in [0, 1], got: " + x;
-        return 1.0f - (float) Math.sqrt(Math.max(0.0f, 1.0f - x * x));
     }
 
     /**
@@ -237,13 +204,6 @@ public class ImageMath {
      * Clamp a value to the range 0..255
      */
     public static int clamp(int c) {
-        return c < 0 ? 0 : c > 255 ? 255 : c;
-    }
-
-    /**
-     * Clamp a short value to the range 0..255
-     */
-    public static short clamp(short c) {
         return c < 0 ? 0 : c > 255 ? 255 : c;
     }
 
@@ -453,84 +413,93 @@ public class ImageMath {
     }
 
     /**
-     * Performs a 1D cubic interpolation between 4 points for each color channel.
-     * This is based on the Catmull-Rom spline.
+     * Performs a 1D Catmull-Rom interpolation between 4 points for one color channel.
      *
-     * @param p0 the first point
-     * @param p1 the second point (interpolation starts here)
-     * @param p2 the third point (interpolation ends here)
-     * @param p3 the fourth point
-     * @param t  the interpolation parameter (0..1)
-     * @return the interpolated ARGB value
+     * @param p0    the first point
+     * @param p1    the second point (interpolation starts here)
+     * @param p2    the third point (interpolation ends here)
+     * @param p3    the fourth point
+     * @param shift the bit position of the channel: 0, 8, 16, or 24
+     * @param t     the interpolation parameter (0..1)
+     * @return the channel value, unclamped
      */
-    private static int cubicInterpolate(int p0, int p1, int p2, int p3, float t) {
+    private static float cubicInterpolate(int p0, int p1, int p2, int p3, int shift, float t) {
+        float k0 = (p0 >> shift) & 0xFF;
+        float k1 = (p1 >> shift) & 0xFF;
+        float k2 = (p2 >> shift) & 0xFF;
+        float k3 = (p3 >> shift) & 0xFF;
+
+        return catmullRom(k0, k1, k2, k3, t);
+    }
+
+    public static int bicubicInterpolate(float x, float y, int[][] p) {
         int v = 0;
         for (int i = 0; i < 4; i++) {
             int shift = i * 8;
-            float k0 = (p0 >> shift) & 0xFF;
-            float k1 = (p1 >> shift) & 0xFF;
-            float k2 = (p2 >> shift) & 0xFF;
-            float k3 = (p3 >> shift) & 0xFF;
+            float a0 = cubicInterpolate(p[0][0], p[0][1], p[0][2], p[0][3], shift, x);
+            float a1 = cubicInterpolate(p[1][0], p[1][1], p[1][2], p[1][3], shift, x);
+            float a2 = cubicInterpolate(p[2][0], p[2][1], p[2][2], p[2][3], shift, x);
+            float a3 = cubicInterpolate(p[3][0], p[3][1], p[3][2], p[3][3], shift, x);
 
-            int n = Math.clamp((int) catmullRom(k0, k1, k2, k3, t), 0, 255);
+            // clamp only the final result
+            int n = Math.clamp(Math.round(catmullRom(a0, a1, a2, a3, y)), 0, 255);
             v |= n << shift;
         }
         return v;
     }
 
     /**
-     * Bicubic interpolation of ARGB values.
-     *
-     * @param x the X interpolation parameter 0..1
-     * @param y the y interpolation parameter 0..1
-     * @param p a 4x4 grid of ARGB values
-     * @return the interpolated value
+     * Returns the ITU-R BT.601 luma of an sRGB value.
      */
-    public static int bicubicInterpolate(float x, float y, int[][] p) {
-        int a0 = cubicInterpolate(p[0][0], p[0][1], p[0][2], p[0][3], x);
-        int a1 = cubicInterpolate(p[1][0], p[1][1], p[1][2], p[1][3], x);
-        int a2 = cubicInterpolate(p[2][0], p[2][1], p[2][2], p[2][3], x);
-        int a3 = cubicInterpolate(p[3][0], p[3][1], p[3][2], p[3][3], x);
-        return cubicInterpolate(a0, a1, a2, a3, y);
-    }
-
-    /**
-     * Returns the ITU-R BT.601 luminance of an sRGB value.
-     */
-    public static float calcLuminance(int rgb) {
+    public static float calcLuma(int rgb) {
         int r = (rgb >> 16) & 0xFF;
         int g = (rgb >> 8) & 0xFF;
         int b = rgb & 0xFF;
         return 0.299f * r + 0.587f * g + 0.114f * b;
     }
 
-    public static float[] calcLuminance(int[] inPixels) {
+    public static float[] calcLuma(int[] inPixels) {
         float[] luma = new float[inPixels.length];
         for (int i = 0; i < inPixels.length; i++) {
-            luma[i] = calcLuminance(inPixels[i]);
+            luma[i] = calcLuma(inPixels[i]);
         }
         return luma;
     }
 
     /**
-     * Fast integer approximation of ITU-R BT.601 luminance.
+     * Fast integer approximation of ITU-R BT.601 luma for 8-bit RGB channels.
      * Returns an int between 0 and 255.
      */
-    public static int calcLuminanceInt(int rgb) {
-        int r = (rgb >> 16) & 0xFF;
-        int g = (rgb >> 8) & 0xFF;
-        int b = rgb & 0xFF;
+    public static int calcLumaInt(int r, int g, int b) {
         // avoids floating point math entirely: the max sum is
         // 77*255 + 150*255 + 29*255 = 65280 (0xFF_00), and 65280 >> 8 = 255
         return (77 * r + 150 * g + 29 * b) >> 8;
     }
 
-    public static int[] calcLuminanceInt(int[] inPixels) {
+    /**
+     * Fast integer approximation of ITU-R BT.601 luma.
+     * Returns an int between 0 and 255.
+     */
+    public static int calcLumaInt(int sRGB) {
+        int r = (sRGB >> 16) & 0xFF;
+        int g = (sRGB >> 8) & 0xFF;
+        int b = sRGB & 0xFF;
+        return calcLumaInt(r, g, b);
+    }
+
+    public static int[] calcLumaInt(int[] inPixels) {
         int[] luma = new int[inPixels.length];
         for (int i = 0; i < inPixels.length; i++) {
-            luma[i] = calcLuminanceInt(inPixels[i]);
+            luma[i] = calcLumaInt(inPixels[i]);
         }
         return luma;
+    }
+
+    /**
+     * Returns the ITU-R BT.709 relative luminance of linear RGB values.
+     */
+    public static double calcLuminance(double r, double g, double b) {
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
     }
 
     /**
@@ -540,7 +509,6 @@ public class ImageMath {
      * @param numKnots the number of knots in the spline
      * @param knots    the array of knots
      * @param clamp    whether result should be clamped to the bounds of the current segment
-     *
      * @return the spline value
      */
     public static float spline(float x, int numKnots, float[] knots, boolean clamp) {
@@ -571,6 +539,36 @@ public class ImageMath {
         premultiply(p, 0, p.length);
     }
 
+    public static void unpremultiply(int[] p) {
+        unpremultiply(p, 0, p.length);
+    }
+
+    /**
+     * Premultiplies a single ARGB pixel.
+     */
+    public static int premultiply(int rgb) {
+        int a = rgb >>> 24;
+        if (a == 255) {
+            return rgb;
+        }
+        if (a == 0) {
+            return 0;
+        }
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+
+        // exact fast equivalent of (c * a + 127) / 255 for c, a in [0..255]
+        int tr = r * a + 128;
+        int tg = g * a + 128;
+        int tb = b * a + 128;
+        r = (tr + (tr >> 8)) >> 8;
+        g = (tg + (tg >> 8)) >> 8;
+        b = (tb + (tb >> 8)) >> 8;
+
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
     /**
      * Premultiply a block of pixels.
      */
@@ -578,32 +576,30 @@ public class ImageMath {
         int end = offset + length;
         for (int i = offset; i < end; i++) {
             int rgb = p[i];
-            int a = rgb >>> 24;
-            if (a == 255) {
-                continue;
+            if ((rgb >>> 24) != 255) {
+                p[i] = premultiply(rgb);
             }
-            if (a == 0) {
-                p[i] = 0;
-                continue;
-            }
-            int r = (rgb >> 16) & 0xFF;
-            int g = (rgb >> 8) & 0xFF;
-            int b = rgb & 0xFF;
-
-            // exact fast equivalent of (c * a + 127) / 255 for c, a in [0..255]
-            int tr = r * a + 128;
-            int tg = g * a + 128;
-            int tb = b * a + 128;
-            r = (tr + (tr >> 8)) >> 8;
-            g = (tg + (tg >> 8)) >> 8;
-            b = (tb + (tb >> 8)) >> 8;
-
-            p[i] = (a << 24) | (r << 16) | (g << 8) | b;
         }
     }
 
-    public static void unpremultiply(int[] p) {
-        unpremultiply(p, 0, p.length);
+    /**
+     * Unpremultiplies a single ARGB pixel.
+     */
+    public static int unpremultiply(int rgb) {
+        int a = rgb >>> 24;
+        if (a == 0 || a == 255) {
+            return rgb;
+        }
+        int r = (rgb >> 16) & 0xFF;
+        int g = (rgb >> 8) & 0xFF;
+        int b = rgb & 0xFF;
+
+        int halfA = a >> 1;
+        r = Math.min(255, (r * 255 + halfA) / a);
+        g = Math.min(255, (g * 255 + halfA) / a);
+        b = Math.min(255, (b * 255 + halfA) / a);
+
+        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 
     /**
@@ -615,16 +611,7 @@ public class ImageMath {
             int rgb = p[i];
             int a = rgb >>> 24;
             if (a != 0 && a != 255) {
-                int r = (rgb >> 16) & 0xFF;
-                int g = (rgb >> 8) & 0xFF;
-                int b = rgb & 0xFF;
-
-                int halfA = a >> 1;
-                r = Math.min(255, (r * 255 + halfA) / a);
-                g = Math.min(255, (g * 255 + halfA) / a);
-                b = Math.min(255, (b * 255 + halfA) / a);
-
-                p[i] = (a << 24) | (r << 16) | (g << 8) | b;
+                p[i] = unpremultiply(rgb);
             }
         }
     }

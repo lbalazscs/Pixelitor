@@ -38,7 +38,7 @@ public class SepiaFilter extends PointFilter {
     public int processPixel(int x, int y, int rgb) {
         int a = rgb >>> 24;
 
-        int lum = ImageMath.calcLuminanceInt(rgb);
+        int lum = ImageMath.calcLumaInt(rgb);
         int r = lum;
         int g = lum;
         int b = lum;
