@@ -16,7 +16,7 @@ limitations under the License.
 
 package com.jhlabs.image;
 
-import static com.jhlabs.image.PixelUtils.clamp;
+import static com.jhlabs.image.ImageMath.clamp;
 
 /**
  * A filter which quantizes an image to a set number of colors - useful for producing

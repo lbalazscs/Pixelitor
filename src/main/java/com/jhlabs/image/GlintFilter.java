@@ -261,7 +261,7 @@ public class GlintFilter extends AbstractBufferedImageOp {
                 int diagRight = Math.min(diagonalLength, width - 1 - x);
 
                 int center = rowStart + x;
-                dstPixels[center] = PixelUtils.addPixels(dstPixels[center], orthogonalColors[0]);
+                dstPixels[center] = addPixels(dstPixels[center], orthogonalColors[0]);
                 drawRay(dstPixels, center, 1, right, orthogonalColors);
                 drawRay(dstPixels, center, -1, left, orthogonalColors);
                 drawRay(dstPixels, center, width, down, orthogonalColors);
@@ -276,7 +276,26 @@ public class GlintFilter extends AbstractBufferedImageOp {
 
     private static void drawRay(int[] dst, int center, int step, int rayLength, int[] colors) {
         for (int k = 1, p = center + step; k <= rayLength; k++, p += step) {
-            dst[p] = PixelUtils.addPixels(dst[p], colors[k]);
+            dst[p] = addPixels(dst[p], colors[k]);
         }
+    }
+
+    private static int addPixels(int rgb1, int rgb2) {
+        int a1 = rgb1 >>> 24;
+        int r1 = (rgb1 >> 16) & 0xFF;
+        int g1 = (rgb1 >> 8) & 0xFF;
+        int b1 = rgb1 & 0xFF;
+
+        int a2 = rgb2 >>> 24;
+        int r2 = (rgb2 >> 16) & 0xFF;
+        int g2 = (rgb2 >> 8) & 0xFF;
+        int b2 = rgb2 & 0xFF;
+
+        int a = ImageMath.max255(a1 + a2); // add the alpha channel as well
+        int r = ImageMath.max255(r1 + r2);
+        int g = ImageMath.max255(g1 + g2);
+        int b = ImageMath.max255(b1 + b2);
+
+        return (a << 24) | (r << 16) | (g << 8) | b;
     }
 }

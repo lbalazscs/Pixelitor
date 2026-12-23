@@ -78,17 +78,17 @@ public class PlasmaFilter extends WholeImageFilter {
         if (uniformChannelVariation) {
             // apply the same variation to all channels
             int d = (int) (amount * random.nextDouble(-0.5, 0.5));
-            r = PixelUtils.clamp(r + d);
-            g = PixelUtils.clamp(g + d);
-            b = PixelUtils.clamp(b + d);
+            r = ImageMath.clamp(r + d);
+            g = ImageMath.clamp(g + d);
+            b = ImageMath.clamp(b + d);
         } else {
             // apply independent variations to each channel
             int dR = (int) (amount * random.nextDouble(-0.5, 0.5));
             int dG = (int) (amount * random.nextDouble(-0.5, 0.5));
             int dB = (int) (amount * random.nextDouble(-0.5, 0.5));
-            r = PixelUtils.clamp(r + dR);
-            g = PixelUtils.clamp(g + dG);
-            b = PixelUtils.clamp(b + dB);
+            r = ImageMath.clamp(r + dR);
+            g = ImageMath.clamp(g + dG);
+            b = ImageMath.clamp(b + dB);
         }
 
         return 0xFF_00_00_00 | (r << 16) | (g << 8) | b;

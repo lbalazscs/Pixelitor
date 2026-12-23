@@ -80,9 +80,9 @@ public class GlowFilter extends AbstractBufferedImageOp {
             int g2 = (blurRgb >> 8) & 0xFF;
             int b2 = blurRgb & 0xFF;
 
-            r1 = PixelUtils.max255((int) (r1 + f * r2));
-            g1 = PixelUtils.max255((int) (g1 + f * g2));
-            b1 = PixelUtils.max255((int) (b1 + f * b2));
+            r1 = ImageMath.max255((int) (r1 + f * r2));
+            g1 = ImageMath.max255((int) (g1 + f * g2));
+            b1 = ImageMath.max255((int) (b1 + f * b2));
 
             outPixels[i] = (srcRgb & 0xFF_00_00_00) | (r1 << 16) | (g1 << 8) | b1;
         }

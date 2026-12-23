@@ -140,10 +140,10 @@ public class SmartBlurFilter extends AbstractBufferedImageOp {
                 g = g / gf;
                 b = b / bf;
 
-                int ia = PixelUtils.clamp((int) (a + 0.5));
-                int ir = PixelUtils.clamp((int) (r + 0.5));
-                int ig = PixelUtils.clamp((int) (g + 0.5));
-                int ib = PixelUtils.clamp((int) (b + 0.5));
+                int ia = ImageMath.clamp((int) (a + 0.5));
+                int ir = ImageMath.clamp((int) (r + 0.5));
+                int ig = ImageMath.clamp((int) (g + 0.5));
+                int ib = ImageMath.clamp((int) (b + 0.5));
 
                 outPixels[outIndex] = (ia << 24) | (ir << 16) | (ig << 8) | ib;
                 outIndex += height;

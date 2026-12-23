@@ -64,7 +64,7 @@ public class CellularFilter extends CellSearchFilter {
             return colormap.getColor(f);
         }
 
-        int v = PixelUtils.clamp((int) (f * 255));
+        int v = ImageMath.clamp((int) (f * 255));
         return 0xFF_00_00_00 | (v << 16) | (v << 8) | v;
     }
 

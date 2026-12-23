@@ -21,14 +21,16 @@ import net.jafama.FastMath;
 import java.awt.image.BufferedImage;
 import java.util.random.RandomGenerator;
 
-import static com.jhlabs.image.PixelUtils.clamp;
+import static com.jhlabs.image.ImageMath.clamp;
 
 /**
- * A filter which produces an image simulating brushed metal.
+ * A filter which produces a texture simulating brushed metal.
  */
 public class BrushedMetalFilter extends AbstractBufferedImageOp {
+    private static final double ANGLE_EPSILON = 1e-6;
+
     private final int radius;
-    private final float amount;
+    private final float noiseScale;
     private final int color;
     private final float shine;
     private final float angle;
@@ -38,8 +40,8 @@ public class BrushedMetalFilter extends AbstractBufferedImageOp {
      * Constructs a {@link BrushedMetalFilter}.
      *
      * @param filterName the name of the filter
-     * @param color      the color of the metal
-     * @param radius     the radius of the blur in the brushing direction
+     * @param color      the ARGB color of the metal
+     * @param radius     the radius of the blur in the brushing direction (must be non-negative)
      * @param amount     the amount of texture/noise to add (in the range [0, 1])
      * @param shine      the amount of shine to add (in the range [0, 1])
      * @param angle      the brush direction in radians
@@ -48,9 +50,13 @@ public class BrushedMetalFilter extends AbstractBufferedImageOp {
     public BrushedMetalFilter(String filterName, int color, int radius, float amount, float shine, float angle, RandomGenerator rng) {
         super(filterName);
 
+        assert radius >= 0 : "radius must be non-negative, got: " + radius;
+        assert Float.isFinite(angle) : "angle must be finite, got: " + angle;
+        assert rng != null;
+
         this.color = color;
         this.radius = radius;
-        this.amount = 255 * amount;
+        this.noiseScale = 255 * amount;
         this.shine = shine;
         this.angle = angle;
         this.rng = rng;
@@ -71,43 +77,31 @@ public class BrushedMetalFilter extends AbstractBufferedImageOp {
         int r = (color >> 16) & 0xFF;
         int g = (color >> 8) & 0xFF;
         int b = color & 0xFF;
+        boolean isGrayscale = (r == g && g == b);
 
-        float normalizedAngle = (float) Math.IEEEremainder(angle, 2 * Math.PI);
+        // horizontal brushing is statistically identical for any multiple of π
+        double normalizedAngle = Math.IEEEremainder(angle, Math.PI);
 
-        return (normalizedAngle == 0.0f)
-            ? fastHorizontalBrushing(dst, width, height, r, g, b, a)
-            : arbitraryAngleBrushing(dst, width, height, r, g, b, a);
+        return Math.abs(normalizedAngle) < ANGLE_EPSILON
+            ? horizontalBrushing(dst, width, height, r, g, b, a, isGrayscale)
+            : arbitraryAngleBrushing(dst, width, height, r, g, b, a, isGrayscale);
     }
 
-    // fast path for horizontal brushing (angle == 0)
-    private BufferedImage fastHorizontalBrushing(BufferedImage dst, int width, int height, int r, int g, int b, int a) {
-        int[] inPixels = new int[width];
-        int[] outPixels = radius != 0 ? new int[width] : null;
+    /**
+     * Fast path for horizontal brushing (angle is a multiple of PI).
+     */
+    private BufferedImage horizontalBrushing(BufferedImage dst, int width, int height,
+                                             int r, int g, int b, int a, boolean isGrayscale) {
+        int[] inRow = new int[width];
+        int[] outRow = radius != 0 ? new int[width] : null;
+        int[] shineOffsets = createShineOffsets(width);
 
-        int[] rBase = new int[width];
-        int[] gBase = new int[width];
-        int[] bBase = new int[width];
-
-        double piOverWidth = Math.PI / width;
-        for (int x = 0; x < width; x++) {
-            int f = shine != 0 ? (int) (255 * shine * FastMath.sin(x * piOverWidth)) : 0;
-            rBase[x] = r + f;
-            gBase[x] = g + f;
-            bBase[x] = b + f;
-        }
-
+        int[] row = null;
         for (int y = 0; y < height; y++) {
-            for (int x = 0; x < width; x++) {
-                int n = (int) ((2 * rng.nextFloat() - 1) * amount);
-                inPixels[x] = a | (clamp(rBase[x] + n) << 16) | (clamp(gBase[x] + n) << 8) | clamp(bBase[x] + n);
+            if (noiseScale != 0.0f || row == null) {
+                row = generateRow(inRow, outRow, width, r, g, b, a, shineOffsets, isGrayscale);
             }
-            if (radius != 0) {
-                blur(inPixels, outPixels, width, radius);
-                setRGB(dst, 0, y, width, 1, outPixels);
-            } else {
-                setRGB(dst, 0, y, width, 1, inPixels);
-            }
-
+            setRGB(dst, 0, y, width, 1, row);
             pt.unitDone();
         }
 
@@ -115,40 +109,12 @@ public class BrushedMetalFilter extends AbstractBufferedImageOp {
         return dst;
     }
 
-    public static void blur(int[] in, int[] out, int width, int radius) {
-        int widthMinus1 = width - 1;
-        int r2 = 2 * radius + 1;
-        int tr = 0, tg = 0, tb = 0;
-
-        for (int i = -radius; i <= radius; i++) {
-            int rgb = in[Math.floorMod(i, width)];
-            tr += (rgb >> 16) & 0xFF;
-            tg += (rgb >> 8) & 0xFF;
-            tb += rgb & 0xFF;
-        }
-
-        for (int x = 0; x < width; x++) {
-            out[x] = 0xFF_00_00_00 | ((tr / r2) << 16) | ((tg / r2) << 8) | (tb / r2);
-
-            int i1 = x + radius + 1;
-            if (i1 > widthMinus1) {
-                i1 = Math.floorMod(i1, width);
-            }
-            int i2 = x - radius;
-            if (i2 < 0) {
-                i2 = Math.floorMod(i2, width);
-            }
-            int rgb1 = in[i1];
-            int rgb2 = in[i2];
-
-            tr += ((rgb1 & 0xFF_00_00) - (rgb2 & 0xFF_00_00)) >> 16;
-            tg += ((rgb1 & 0xFF_00) - (rgb2 & 0xFF_00)) >> 8;
-            tb += (rgb1 & 0xFF) - (rgb2 & 0xFF);
-        }
-    }
-
-    // arbitrary angle brushing: rotate coordinate space before & after 1D blur
-    private BufferedImage arbitraryAngleBrushing(BufferedImage dst, int width, int height, int r, int g, int b, int a) {
+    /**
+     * Arbitrary angle brushing: generate and 1D-blur rows in rotated coordinate space,
+     * then bilinearly resample back into the destination image.
+     */
+    private BufferedImage arbitraryAngleBrushing(BufferedImage dst, int width, int height,
+                                                 int r, int g, int b, int a, boolean isGrayscale) {
         double cos = FastMath.cos(angle);
         double sin = FastMath.sin(angle);
 
@@ -162,62 +128,47 @@ public class BrushedMetalFilter extends AbstractBufferedImageOp {
         int[] rotatedPixels = new int[wRot * hRot];
         int[] inRow = new int[wRot];
         int[] outRow = radius != 0 ? new int[wRot] : null;
+        int[] shineOffsets = createShineOffsets(wRot);
 
-        // precompute base colors (with shine) along the brush direction in rotated space
-        int[] rBase = new int[wRot];
-        int[] gBase = new int[wRot];
-        int[] bBase = new int[wRot];
-
-        double piOverWRot = Math.PI / wRot;
-        for (int u = 0; u < wRot; u++) {
-            int f = shine != 0 ? (int) (255 * shine * FastMath.sin(u * piOverWRot)) : 0;
-            rBase[u] = r + f;
-            gBase[u] = g + f;
-            bBase[u] = b + f;
-        }
-
-        // generate noise and apply O(1) 1D box blur row-by-row in rotated space
+        int[] row = null;
         for (int v = 0; v < hRot; v++) {
-            for (int u = 0; u < wRot; u++) {
-                int n = (int) ((2 * rng.nextFloat() - 1) * amount);
-                inRow[u] = a | (clamp(rBase[u] + n) << 16) | (clamp(gBase[u] + n) << 8) | clamp(bBase[u] + n);
+            if (noiseScale != 0.0f || row == null) {
+                row = generateRow(inRow, outRow, wRot, r, g, b, a, shineOffsets, isGrayscale);
             }
-            if (radius != 0) {
-                blur(inRow, outRow, wRot, radius);
-                System.arraycopy(outRow, 0, rotatedPixels, v * wRot, wRot);
-            } else {
-                System.arraycopy(inRow, 0, rotatedPixels, v * wRot, wRot);
-            }
+            System.arraycopy(row, 0, rotatedPixels, v * wRot, wRot);
         }
 
-        // resample rotated blurred buffer into destination image using bilinear interpolation
+        // resample the rotated buffer into the destination image using bilinear interpolation
         double cx = width / 2.0;
         double cy = height / 2.0;
         double cu = wRot / 2.0;
         double cv = hRot / 2.0;
 
+        int maxU = wRot - 1;
+        int maxV = hRot - 1;
+
+        double dx0 = 0.5 - cx;
+        double baseU = dx0 * cos + cu - 0.5;
+        double baseV = -dx0 * sin + cv - 0.5;
+
         int[] dstRow = new int[width];
 
         for (int y = 0; y < height; y++) {
             double dy = y - cy + 0.5;
-            double dySin = dy * sin;
-            double dyCos = dy * cos;
+            double u = baseU + dy * sin;
+            double v = baseV + dy * cos;
 
             for (int x = 0; x < width; x++) {
-                double dx = x - cx + 0.5;
-                double uCenter = dx * cos + dySin + cu;
-                double vCenter = -dx * sin + dyCos + cv;
+                double clampedU = clamp(u, 0, maxU);
+                double clampedV = clamp(v, 0, maxV);
 
-                double u = ImageMath.clamp(uCenter - 0.5, 0, wRot - 1);
-                double v = ImageMath.clamp(vCenter - 0.5, 0, hRot - 1);
+                int x0 = (int) clampedU;
+                int y0 = (int) clampedV;
+                int x1 = Math.min(x0 + 1, maxU);
+                int y1 = Math.min(y0 + 1, maxV);
 
-                int x0 = (int) u;
-                int y0 = (int) v;
-                int x1 = Math.min(x0 + 1, wRot - 1);
-                int y1 = Math.min(y0 + 1, hRot - 1);
-
-                float fx = (float) (u - x0);
-                float fy = (float) (v - y0);
+                float fx = (float) (clampedU - x0);
+                float fy = (float) (clampedV - y0);
 
                 int row0 = y0 * wRot;
                 int row1 = y1 * wRot;
@@ -227,7 +178,12 @@ public class BrushedMetalFilter extends AbstractBufferedImageOp {
                 int p01 = rotatedPixels[row1 + x0];
                 int p11 = rotatedPixels[row1 + x1];
 
-                dstRow[x] = ImageMath.bilinearInterpolate(fx, fy, p00, p10, p01, p11);
+                dstRow[x] = isGrayscale
+                    ? interpolateGrayscale(fx, fy, p00, p10, p01, p11, a)
+                    : interpolateRgb(fx, fy, p00, p10, p01, p11, a);
+
+                u += cos;
+                v -= sin;
             }
             setRGB(dst, 0, y, width, 1, dstRow);
             pt.unitDone();
@@ -235,5 +191,187 @@ public class BrushedMetalFilter extends AbstractBufferedImageOp {
 
         finishProgressTracker();
         return dst;
+    }
+
+    /**
+     * Generates a single noisy row and applies a 1D wrap-around box blur if {@code radius != 0}.
+     */
+    private int[] generateRow(int[] inRow, int[] outRow, int width,
+                              int r, int g, int b, int a,
+                              int[] shineOffsets, boolean isGrayscale) {
+        fillNoiseRow(inRow, width, r, g, b, a, shineOffsets, isGrayscale);
+        if (radius != 0) {
+            if (isGrayscale) {
+                blurGrayscale(inRow, outRow, width, radius, a);
+            } else {
+                blur(inRow, outRow, width, radius, a);
+            }
+            return outRow;
+        }
+        return inRow;
+    }
+
+    private void fillNoiseRow(int[] row, int width, int r, int g, int b, int a,
+                              int[] shineOffsets, boolean isGrayscale) {
+        if (isGrayscale) {
+            for (int x = 0; x < width; x++) {
+                int s = shineOffsets != null ? shineOffsets[x] : 0;
+                int n = noiseScale != 0.0f ? (int) ((2 * rng.nextFloat() - 1) * noiseScale) : 0;
+                int v = clamp(r + s + n);
+                row[x] = a | (v << 16) | (v << 8) | v;
+            }
+        } else {
+            for (int x = 0; x < width; x++) {
+                int s = shineOffsets != null ? shineOffsets[x] : 0;
+                int n = noiseScale != 0.0f ? (int) ((2 * rng.nextFloat() - 1) * noiseScale) : 0;
+                int delta = s + n;
+                row[x] = a | (clamp(r + delta) << 16) | (clamp(g + delta) << 8) | clamp(b + delta);
+            }
+        }
+    }
+
+    /**
+     * Precomputes the symmetric sinusoidal shine brightness offsets along the brushing direction.
+     * Returns {@code null} when shine is zero.
+     */
+    private int[] createShineOffsets(int length) {
+        if (shine == 0.0f) {
+            return null;
+        }
+        int[] offsets = new int[length];
+        double shineScale = 255.0 * shine;
+        double piOverLength = Math.PI / length;
+        int half = length / 2;
+        for (int i = 1; i <= half; i++) {
+            int offset = (int) (shineScale * FastMath.sin(i * piOverLength));
+            offsets[i] = offset;
+            offsets[length - i] = offset;
+        }
+        return offsets;
+    }
+
+    private static int interpolateGrayscale(float fx, float fy, int p00, int p10, int p01, int p11, int alpha) {
+        int v = (int) ImageMath.bilerp(fx, fy, p00 & 0xFF, p10 & 0xFF, p01 & 0xFF, p11 & 0xFF);
+        return alpha | (v << 16) | (v << 8) | v;
+    }
+
+    private static int interpolateRgb(float fx, float fy, int p00, int p10, int p01, int p11, int alpha) {
+        int r = (int) ImageMath.bilerp(fx, fy, (p00 >> 16) & 0xFF, (p10 >> 16) & 0xFF, (p01 >> 16) & 0xFF, (p11 >> 16) & 0xFF);
+        int g = (int) ImageMath.bilerp(fx, fy, (p00 >> 8) & 0xFF, (p10 >> 8) & 0xFF, (p01 >> 8) & 0xFF, (p11 >> 8) & 0xFF);
+        int b = (int) ImageMath.bilerp(fx, fy, p00 & 0xFF, p10 & 0xFF, p01 & 0xFF, p11 & 0xFF);
+        return alpha | (r << 16) | (g << 8) | b;
+    }
+
+    /**
+     * Applies a 1D horizontal wrap-around box blur to a row of opaque ARGB pixels.
+     */
+    public static void blur(int[] in, int[] out, int width, int radius) {
+        blur(in, out, width, radius, 0xFF_00_00_00);
+    }
+
+    private static void blur(int[] in, int[] out, int width, int radius, int alpha) {
+        assert radius >= 0 : "radius must be non-negative, got: " + radius;
+        if (radius == 0 || width <= 1) {
+            System.arraycopy(in, 0, out, 0, width);
+            return;
+        }
+
+        int windowSize = 2 * radius + 1;
+        int fullCycles = windowSize / width;
+        int remainder = windowSize % width;
+
+        int sumR = 0;
+        int sumG = 0;
+        int sumB = 0;
+
+        if (fullCycles > 0) {
+            for (int i = 0; i < width; i++) {
+                int rgb = in[i];
+                sumR += (rgb >> 16) & 0xFF;
+                sumG += (rgb >> 8) & 0xFF;
+                sumB += rgb & 0xFF;
+            }
+            sumR *= fullCycles;
+            sumG *= fullCycles;
+            sumB *= fullCycles;
+        }
+
+        int idx = Math.floorMod(-radius, width);
+        for (int i = 0; i < remainder; i++) {
+            int rgb = in[idx];
+            sumR += (rgb >> 16) & 0xFF;
+            sumG += (rgb >> 8) & 0xFF;
+            sumB += rgb & 0xFF;
+            if (++idx == width) {
+                idx = 0;
+            }
+        }
+
+        int addIdx = Math.floorMod(radius + 1, width);
+        int removeIdx = Math.floorMod(-radius, width);
+
+        for (int x = 0; x < width; x++) {
+            out[x] = alpha | ((sumR / windowSize) << 16) | ((sumG / windowSize) << 8) | (sumB / windowSize);
+
+            int rgbAdd = in[addIdx];
+            int rgbRemove = in[removeIdx];
+
+            sumR += ((rgbAdd & 0xFF_00_00) - (rgbRemove & 0xFF_00_00)) >> 16;
+            sumG += ((rgbAdd & 0xFF_00) - (rgbRemove & 0xFF_00)) >> 8;
+            sumB += (rgbAdd & 0xFF) - (rgbRemove & 0xFF);
+
+            if (++addIdx == width) {
+                addIdx = 0;
+            }
+            if (++removeIdx == width) {
+                removeIdx = 0;
+            }
+        }
+    }
+
+    private static void blurGrayscale(int[] in, int[] out, int width, int radius, int alpha) {
+        assert radius >= 0 : "radius must be non-negative, got: " + radius;
+        if (radius == 0 || width <= 1) {
+            System.arraycopy(in, 0, out, 0, width);
+            return;
+        }
+
+        int windowSize = 2 * radius + 1;
+        int fullCycles = windowSize / width;
+        int remainder = windowSize % width;
+
+        int sum = 0;
+
+        if (fullCycles > 0) {
+            for (int i = 0; i < width; i++) {
+                sum += in[i] & 0xFF;
+            }
+            sum *= fullCycles;
+        }
+
+        int idx = Math.floorMod(-radius, width);
+        for (int i = 0; i < remainder; i++) {
+            sum += in[idx] & 0xFF;
+            if (++idx == width) {
+                idx = 0;
+            }
+        }
+
+        int addIdx = Math.floorMod(radius + 1, width);
+        int removeIdx = Math.floorMod(-radius, width);
+
+        for (int x = 0; x < width; x++) {
+            int avg = sum / windowSize;
+            out[x] = alpha | (avg << 16) | (avg << 8) | avg;
+
+            sum += (in[addIdx] & 0xFF) - (in[removeIdx] & 0xFF);
+
+            if (++addIdx == width) {
+                addIdx = 0;
+            }
+            if (++removeIdx == width) {
+                removeIdx = 0;
+            }
+        }
     }
 }

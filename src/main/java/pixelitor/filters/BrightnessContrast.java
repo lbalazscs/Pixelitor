@@ -17,7 +17,7 @@
 
 package pixelitor.filters;
 
-import com.jhlabs.image.PixelUtils;
+import com.jhlabs.image.ImageMath;
 import pixelitor.filters.gui.RangeParam;
 import pixelitor.utils.ImageUtils;
 
@@ -81,7 +81,7 @@ public class BrightnessContrast extends ParametrizedFilter {
             // modify for contrast
             lookupValue = contrastFactor * (lookupValue - 128) + 128;
 
-            lookup[i] = PixelUtils.clamp((int) lookupValue);
+            lookup[i] = ImageMath.clamp((int) lookupValue);
         }
 
         // transform the image

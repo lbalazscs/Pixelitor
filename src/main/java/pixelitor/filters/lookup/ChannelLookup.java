@@ -18,7 +18,7 @@
 package pixelitor.filters.lookup;
 
 import com.jhlabs.image.Curve;
-import com.jhlabs.image.PixelUtils;
+import com.jhlabs.image.ImageMath;
 
 import java.util.Objects;
 
@@ -82,7 +82,7 @@ public class ChannelLookup {
 
         short[] lut = new short[LUT_SIZE];
         for (int i = 0; i < LUT_SIZE; i++) {
-            lut[i] = (short) PixelUtils.clamp(table[i]);
+            lut[i] = (short) ImageMath.clamp(table[i]);
         }
         return new ChannelLookup(lut);
     }
@@ -104,8 +104,8 @@ public class ChannelLookup {
 
         if (inputRange == 0) {
             // create a threshold effect at the value inputDark (== inputLight)
-            short darkValue = (short) PixelUtils.clamp(outputDark);
-            short lightValue = (short) PixelUtils.clamp(outputLight);
+            short darkValue = (short) ImageMath.clamp(outputDark);
+            short lightValue = (short) ImageMath.clamp(outputLight);
             for (int i = 0; i < LUT_SIZE; i++) {
                 lut[i] = (i < inputDark) ? darkValue : lightValue;
             }
@@ -117,7 +117,7 @@ public class ChannelLookup {
             int maxInput = Math.max(inputDark, inputLight);
             for (int i = 0; i < LUT_SIZE; i++) {
                 int in = clipInputRange ? Math.clamp(i, minInput, maxInput) : i;
-                lut[i] = (short) PixelUtils.clamp((int) Math.round(multiplier * in + offset));
+                lut[i] = (short) ImageMath.clamp((int) Math.round(multiplier * in + offset));
             }
         }
 

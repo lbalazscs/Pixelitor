@@ -140,7 +140,7 @@ public class EdgeFilter extends WholeImageFilter {
                 }
 
                 int i = (int) (ImageMath.hypot(ih, iv) / EDGE_SCALE);
-                i = PixelUtils.clamp(i);
+                i = ImageMath.clamp(i);
 
                 int a = inPixels[index] & 0xFF_00_00_00;
                 outPixels[index++] = a | (i << 16) | (i << 8) | i;
@@ -185,9 +185,9 @@ public class EdgeFilter extends WholeImageFilter {
                 int g = (int) (ImageMath.hypot(gh, gv) / EDGE_SCALE);
                 int b = (int) (ImageMath.hypot(bh, bv) / EDGE_SCALE);
 
-                r = PixelUtils.clamp(r);
-                g = PixelUtils.clamp(g);
-                b = PixelUtils.clamp(b);
+                r = ImageMath.clamp(r);
+                g = ImageMath.clamp(g);
+                b = ImageMath.clamp(b);
 
                 outPixels[index++] = a | (r << 16) | (g << 8) | b;
             }

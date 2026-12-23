@@ -17,7 +17,7 @@
 
 package pixelitor.filters;
 
-import com.jhlabs.image.PixelUtils;
+import com.jhlabs.image.ImageMath;
 import pixelitor.filters.gui.*;
 import pixelitor.gui.utils.TaskAction;
 import pixelitor.layers.Filterable;
@@ -243,9 +243,9 @@ public class ChannelMixer extends ParametrizedFilter {
                 int newGreen = (int) (gfr * r + gfg * g + gfb * b + 0.5f);
                 int newBlue = (int) (bfr * r + bfg * g + bfb * b + 0.5f);
 
-                newRed = PixelUtils.clamp(newRed);
-                newGreen = PixelUtils.clamp(newGreen);
-                newBlue = PixelUtils.clamp(newBlue);
+                newRed = ImageMath.clamp(newRed);
+                newGreen = ImageMath.clamp(newGreen);
+                newBlue = ImageMath.clamp(newBlue);
 
                 destPixels[i] = a | newRed << 16 | newGreen << 8 | newBlue;
             }

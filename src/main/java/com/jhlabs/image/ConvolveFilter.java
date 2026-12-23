@@ -176,9 +176,9 @@ public class ConvolveFilter extends AbstractBufferedImageOp {
                         }
                     }
                 }
-                int ir = PixelUtils.clamp((int) (r + 0.5));
-                int ig = PixelUtils.clamp((int) (g + 0.5));
-                int ib = PixelUtils.clamp((int) (b + 0.5));
+                int ir = ImageMath.clamp((int) (r + 0.5));
+                int ig = ImageMath.clamp((int) (g + 0.5));
+                int ib = ImageMath.clamp((int) (b + 0.5));
                 outPixels[index++] = (origAlpha << 24) | (ir << 16) | (ig << 8) | ib;
             }
             pt.unitDone();
@@ -224,9 +224,9 @@ public class ConvolveFilter extends AbstractBufferedImageOp {
                         b += weight * (rgb & 0xFF);
                     }
                 }
-                int ir = PixelUtils.clamp((int) (r + 0.5));
-                int ig = PixelUtils.clamp((int) (g + 0.5));
-                int ib = PixelUtils.clamp((int) (b + 0.5));
+                int ir = ImageMath.clamp((int) (r + 0.5));
+                int ig = ImageMath.clamp((int) (g + 0.5));
+                int ib = ImageMath.clamp((int) (b + 0.5));
                 outPixels[index++] = (origAlpha << 24) | (ir << 16) | (ig << 8) | ib;
             }
         }
@@ -274,9 +274,9 @@ public class ConvolveFilter extends AbstractBufferedImageOp {
                         b += weight * (rgb & 0xFF);
                     }
                 }
-                int ir = PixelUtils.clamp((int) (r + 0.5));
-                int ig = PixelUtils.clamp((int) (g + 0.5));
-                int ib = PixelUtils.clamp((int) (b + 0.5));
+                int ir = ImageMath.clamp((int) (r + 0.5));
+                int ig = ImageMath.clamp((int) (g + 0.5));
+                int ib = ImageMath.clamp((int) (b + 0.5));
                 outPixels[index++] = (origAlpha << 24) | (ir << 16) | (ig << 8) | ib;
             }
         }

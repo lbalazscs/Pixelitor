@@ -90,13 +90,13 @@ public class UnsharpFilter extends GaussianFilter {
                 int b2 = rgb2 & 0xFF;
 
                 if (Math.abs(r1 - r2) >= threshold) {
-                    r1 = PixelUtils.clamp((int) ((a + 1) * (r1 - r2) + r2));
+                    r1 = ImageMath.clamp((int) ((a + 1) * (r1 - r2) + r2));
                 }
                 if (Math.abs(g1 - g2) >= threshold) {
-                    g1 = PixelUtils.clamp((int) ((a + 1) * (g1 - g2) + g2));
+                    g1 = ImageMath.clamp((int) ((a + 1) * (g1 - g2) + g2));
                 }
                 if (Math.abs(b1 - b2) >= threshold) {
-                    b1 = PixelUtils.clamp((int) ((a + 1) * (b1 - b2) + b2));
+                    b1 = ImageMath.clamp((int) ((a + 1) * (b1 - b2) + b2));
                 }
 
                 inPixels[index] = (rgb1 & 0xFF_00_00_00) | (r1 << 16) | (g1 << 8) | b1;

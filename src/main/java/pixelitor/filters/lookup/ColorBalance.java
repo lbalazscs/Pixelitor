@@ -18,7 +18,6 @@
 package pixelitor.filters.lookup;
 
 import com.jhlabs.image.ImageMath;
-import com.jhlabs.image.PixelUtils;
 import com.jhlabs.image.PointFilter;
 import pixelitor.colors.ColorSpaces;
 import pixelitor.filters.ParametrizedFilter;
@@ -171,9 +170,9 @@ public class ColorBalance extends ParametrizedFilter {
             float factor = (affectFactor == null) ? 1.0f : affectFactor[i];
 
             // calculate the new color value, clamp it to the 0-255 range, and store in the map
-            redMap[i] = (short) PixelUtils.clamp((int) (i + rAdj * factor));
-            greenMap[i] = (short) PixelUtils.clamp((int) (i + gAdj * factor));
-            blueMap[i] = (short) PixelUtils.clamp((int) (i + bAdj * factor));
+            redMap[i] = (short) ImageMath.clamp((int) (i + rAdj * factor));
+            greenMap[i] = (short) ImageMath.clamp((int) (i + gAdj * factor));
+            blueMap[i] = (short) ImageMath.clamp((int) (i + bAdj * factor));
         }
     }
 

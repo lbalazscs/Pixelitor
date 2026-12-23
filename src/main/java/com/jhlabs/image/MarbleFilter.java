@@ -80,7 +80,7 @@ public class MarbleFilter extends TransformFilter {
     protected void transformInverse(int x, int y, float[] out) {
         float noise = Noise.noise3(x / scale, y / scale, time); // mostly between -1 and 1 but not distributed uniformly
 
-        int index = PixelUtils.clamp((int) (127.0f * (1.0f + noise)));
+        int index = ImageMath.clamp((int) (127.0f * (1.0f + noise)));
 
         out[0] = x + sinTable[index];
         out[1] = y + cosTable[index];

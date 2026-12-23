@@ -17,7 +17,7 @@
 
 package pixelitor.filters;
 
-import com.jhlabs.image.PixelUtils;
+import com.jhlabs.image.ImageMath;
 import pixelitor.colors.ColorSpaces;
 import pixelitor.filters.gui.BooleanParam;
 import pixelitor.filters.gui.RangeParam;
@@ -113,9 +113,9 @@ public class XYZTest extends ParametrizedFilter {
                 b = (int) (rgb[2] * 255);
             }
 
-            r = PixelUtils.clamp(r);
-            g = PixelUtils.clamp(g);
-            b = PixelUtils.clamp(b);
+            r = ImageMath.clamp(r);
+            g = ImageMath.clamp(g);
+            b = ImageMath.clamp(b);
 
             pixels[i] = a << 24 | r << 16 | g << 8 | b;
 

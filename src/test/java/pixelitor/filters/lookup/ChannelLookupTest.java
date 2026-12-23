@@ -18,7 +18,7 @@
 package pixelitor.filters.lookup;
 
 import com.jhlabs.image.Curve;
-import com.jhlabs.image.PixelUtils;
+import com.jhlabs.image.ImageMath;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -186,8 +186,8 @@ class ChannelLookupTest {
         int inputRange = inputLight - inputDark;
 
         if (inputRange == 0) {
-            short darkValue = (short) PixelUtils.clamp(outputDark);
-            short lightValue = (short) PixelUtils.clamp(outputLight);
+            short darkValue = (short) ImageMath.clamp(outputDark);
+            short lightValue = (short) ImageMath.clamp(outputLight);
             for (int i = 0; i < 256; i++) {
                 lut[i] = (i < inputDark) ? darkValue : lightValue;
             }
@@ -195,7 +195,7 @@ class ChannelLookupTest {
             double multiplier = (double) (outputLight - outputDark) / inputRange;
             double offset = outputDark - multiplier * inputDark;
             for (int i = 0; i < 256; i++) {
-                lut[i] = (short) PixelUtils.clamp((int) Math.round(multiplier * i + offset));
+                lut[i] = (short) ImageMath.clamp((int) Math.round(multiplier * i + offset));
             }
         }
 

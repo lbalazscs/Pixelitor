@@ -120,9 +120,9 @@ public class RaysFilter extends MotionBlurOp {
                 int cb = color & 0xFF;
 
                 // multiply the colormap's color by the ray's intensity (v)
-                r = PixelUtils.max255((int) (cr * v));
-                g = PixelUtils.max255((int) (cg * v));
-                b = PixelUtils.max255((int) (cb * v));
+                r = ImageMath.max255((int) (cr * v));
+                g = ImageMath.max255((int) (cg * v));
+                b = ImageMath.max255((int) (cb * v));
 
                 // preserve the original alpha of the blurred image
                 rgb = a | (r << 16) | (g << 8) | b;

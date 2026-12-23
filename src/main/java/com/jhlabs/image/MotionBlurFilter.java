@@ -215,10 +215,10 @@ public class MotionBlurFilter extends AbstractBufferedImageOp implements MotionB
             if (count == 0) {
                 outPixels[index] = inPixels[index];
             } else {
-                a = PixelUtils.clamp(a / count);
-                r = PixelUtils.clamp(r / count);
-                g = PixelUtils.clamp(g / count);
-                b = PixelUtils.clamp(b / count);
+                a = ImageMath.clamp(a / count);
+                r = ImageMath.clamp(r / count);
+                g = ImageMath.clamp(g / count);
+                b = ImageMath.clamp(b / count);
                 outPixels[index] = (a << 24) | (r << 16) | (g << 8) | b;
             }
             index++;

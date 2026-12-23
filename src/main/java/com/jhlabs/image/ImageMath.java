@@ -234,6 +234,27 @@ public class ImageMath {
     }
 
     /**
+     * Clamp a value to the range 0..255
+     */
+    public static int clamp(int c) {
+        return c < 0 ? 0 : c > 255 ? 255 : c;
+    }
+
+    /**
+     * Clamp a short value to the range 0..255
+     */
+    public static short clamp(short c) {
+        return c < 0 ? 0 : c > 255 ? 255 : c;
+    }
+
+    /**
+     * Makes sure that the value is not higher than 255
+     */
+    public static int max255(int c) {
+        return Math.min(c, 255);
+    }
+
+    /**
      * Return a mod b. This differs from the % operator with respect to negative numbers.
      *
      * @param a the dividend

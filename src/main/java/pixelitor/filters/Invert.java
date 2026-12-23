@@ -16,7 +16,7 @@
  */
 package pixelitor.filters;
 
-import com.jhlabs.image.PixelUtils;
+import com.jhlabs.image.ImageMath;
 import pixelitor.filters.util.FilterPalette;
 import pixelitor.utils.ImageUtils;
 
@@ -116,9 +116,9 @@ public class Invert extends Filter {
                 g = (int) (ug * f2);
                 b = (int) (ub * f2);
 
-                r = PixelUtils.clamp(r);
-                g = PixelUtils.clamp(g);
-                b = PixelUtils.clamp(b);
+                r = ImageMath.clamp(r);
+                g = ImageMath.clamp(g);
+                b = ImageMath.clamp(b);
 
                 destPixels[i] = a << 24 | r << 16 | g << 8 | b;
             }

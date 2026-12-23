@@ -159,10 +159,10 @@ public class GaussianFilter extends ConvolveFilter {
                 b *= f;
             }
 
-            int ir = PixelUtils.clamp((int) (r + 0.5));
-            int ig = PixelUtils.clamp((int) (g + 0.5));
-            int ib = PixelUtils.clamp((int) (b + 0.5));
-            int ia = PixelUtils.clamp((int) (a + 0.5));
+            int ir = ImageMath.clamp((int) (r + 0.5));
+            int ig = ImageMath.clamp((int) (g + 0.5));
+            int ib = ImageMath.clamp((int) (b + 0.5));
+            int ia = ImageMath.clamp((int) (a + 0.5));
             outPixels[index] = (ia << 24) | (ir << 16) | (ig << 8) | ib;
 
             index += height;
