@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -32,12 +32,22 @@ public class ShapesGridTransition extends AbstractTransition {
         new Item("Circles", DiamondsTransition2D.TYPE_CIRCLE),
         new Item("Squares", DiamondsTransition2D.TYPE_SQUARE),
         new Item("Triangles", DiamondsTransition2D.TYPE_TRIANGLE),
+        new Item("Hexagons", DiamondsTransition2D.TYPE_HEXAGON),
+        new Item("Stars", DiamondsTransition2D.TYPE_STAR),
+        new Item("Crosses", DiamondsTransition2D.TYPE_CROSS),
+        new Item("Sparkles", DiamondsTransition2D.TYPE_SPARKLE),
+        new Item("Hearts", DiamondsTransition2D.TYPE_HEART),
+        new Item("Clovers", DiamondsTransition2D.TYPE_CLOVER),
+        new Item("Flowers", DiamondsTransition2D.TYPE_FLOWER),
+        new Item("Gears", DiamondsTransition2D.TYPE_GEAR),
     });
     private final RangeParam size = new RangeParam("Grid Size", 10, 50, 500);
     private final AngleParam angle = new AngleParam("Angle", 0);
 
     public ShapesGridTransition() {
-        addParamsToFront(type, size, angle, invert);
+        super();
+        insertParam(type, 0); // before progress
+        addParams(size, angle, invert); // after progress
     }
 
     @Override
