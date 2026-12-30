@@ -1,5 +1,5 @@
 /*
- * Copyright 2024 Laszlo Balazs-Csiki and Contributors
+ * Copyright 2026 Laszlo Balazs-Csiki and Contributors
  *
  * This file is part of Pixelitor. Pixelitor is free software: you
  * can redistribute it and/or modify it under the terms of the GNU
@@ -19,6 +19,8 @@ package pixelitor.filters.transitions;
 
 import com.bric.image.transition.GooTransition2D;
 import com.bric.image.transition.Transition;
+import pixelitor.filters.gui.IntChoiceParam;
+import pixelitor.filters.gui.IntChoiceParam.Item;
 import pixelitor.filters.gui.RangeParam;
 
 public class GooTransition extends AbstractTransition {
@@ -26,14 +28,21 @@ public class GooTransition extends AbstractTransition {
 
     private final RangeParam columns = new RangeParam("Columns", 2, 20, 50);
     private final RangeParam strokeWidth = new RangeParam("Stroke Width", 0, 1, 10);
+    private final IntChoiceParam mode = new IntChoiceParam("Mode", new Item[]{
+        new Item("Vertical", GooTransition2D.VERTICAL),
+        new Item("Radial", GooTransition2D.RADIAL),
+    });
 
     private GooTransition2D transition;
     private int lastNumColumns = -1;
     private long seed;
     private long lastSeed;
+    private long lastMode;
 
     public GooTransition() {
-        addParamsToFront(columns, strokeWidth, invert);
+        super(); // adds progress
+        addParams(mode, columns, strokeWidth, invert); // after progress
+
         paramSet.withAction(paramSet.createReseedAction(this::reseed));
         reseed(paramSet.getLastSeed());
         lastSeed = seed;
@@ -42,12 +51,17 @@ public class GooTransition extends AbstractTransition {
     @Override
     Transition createTransition() {
         int numColumns = columns.getValue();
-        if (transition == null || numColumns != lastNumColumns || seed != lastSeed) {
-            transition = new GooTransition2D(numColumns, seed);
+        int mode = this.mode.getValue();
+
+        if (transition == null || numColumns != lastNumColumns || seed != lastSeed || mode != lastMode) {
+            transition = new GooTransition2D(numColumns, seed, mode);
         }
         transition.setStrokeWidth(strokeWidth.getValue());
+
         lastNumColumns = numColumns;
         lastSeed = seed;
+        lastMode = mode;
+
         return transition;
     }
 

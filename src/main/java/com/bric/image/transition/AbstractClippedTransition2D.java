@@ -1,8 +1,4 @@
 /*
- * @(#)AbstractClippedTransition2D.java
- *
- * $Date: 2014-03-14 13:50:44 +0100 (P, 14 márc. 2014) $
- *
  * Copyright (c) 2011 by Jeremy Wood.
  * All rights reserved.
  *
@@ -17,6 +13,7 @@
  * That site should also contain the most recent official version
  * of this software.  (See the SVN repository for more details.)
  */
+
 package com.bric.image.transition;
 
 import java.awt.Color;
@@ -25,25 +22,25 @@ import java.awt.Shape;
 import java.awt.geom.Area;
 
 /**
- * This transition merges several shapes, and simply shows the incoming image
- * as clipped through that collective area.
+ * This transition merges several shapes and shows the incoming image
+ * clipped to that combined area, optionally outlined with a black stroke.
  */
 public abstract class AbstractClippedTransition2D extends Transition2D {
     /**
-     * This returns a list of the shapes used to make the clipped area.
+     * Returns the shapes used to form the clipped area.
      *
      * @param progress the progress (from 0 to 1) of this transition
      * @param size     the dimensions of the frame
-     * @return the shapes that make up the clipped area.
+     * @return the shapes that make up the clipped area
      */
     protected abstract Shape[] getShapes(float progress, Dimension size);
 
     /**
-     * An optional stroke width.
-     * This may be zero, but you might be surprised at the different
-     * a little stroke makes...
+     * Returns the stroke width for outlining the clipped area, or a value
+     * {@code <= 0} if no outline should be drawn.
      *
-     * @param progress the progress of the transition
+     * @param progress the progress (from 0 to 1) of this transition
+     * @param size     the dimensions of the frame
      * @return the width of the stroke
      */
     public abstract float getStrokeWidth(float progress, Dimension size);
@@ -51,25 +48,25 @@ public abstract class AbstractClippedTransition2D extends Transition2D {
     @Override
     public Transition2DInstruction[] getInstructions(float progress,
                                                      Dimension size) {
-        Shape[] data = getShapes(progress, size);
-        Area area = new Area();
-        for (Shape datum : data) {
-            Area newShape = new Area(datum);
-            area.add(newShape);
+        Shape[] shapes = getShapes(progress, size);
+        Area area = (shapes.length == 0) ? new Area() : new Area(shapes[0]);
+        for (int i = 1; i < shapes.length; i++) {
+            Shape shape = shapes[i];
+            area.add(shape instanceof Area a ? a : new Area(shape));
         }
 
-        float w = getStrokeWidth(progress, size);
-        if (w == 0) {
+        float strokeWidth = getStrokeWidth(progress, size);
+        if (strokeWidth <= 0) {
             return new Transition2DInstruction[]{
                 new ImageInstruction(true),
                 new ImageInstruction(false, null, area)
             };
-        } else {
-            return new Transition2DInstruction[]{
-                new ImageInstruction(true),
-                new ImageInstruction(false, null, area),
-                new ShapeInstruction(area, null, Color.BLACK, w)
-            };
         }
+
+        return new Transition2DInstruction[]{
+            new ImageInstruction(true),
+            new ImageInstruction(false, null, area),
+            new ShapeInstruction(area, null, Color.BLACK, strokeWidth)
+        };
     }
 }
